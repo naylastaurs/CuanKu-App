@@ -1,5 +1,8 @@
 package com.example.cuankudraft
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +82,8 @@ fun LaporanScreen(
     onNavigateToCatatTransaksi: () -> Unit = {},
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToChatbot: () -> Unit = {},
-    onNavigateToProfil: () -> Unit = {}
+    onNavigateToProfil: () -> Unit = {},
+    tableRows: List<TableRowData>? = null
 ) {
     var showSuccessDialog by remember { mutableStateOf(false) }
     var showAllRows by remember { mutableStateOf(false) }
@@ -125,6 +129,7 @@ fun LaporanScreen(
             ) {
                 HeaderSection()
                 PratinjauLaporanCard(
+                    tableRows = tableRows,
                     showAllRows = showAllRows,
                     onToggleShowAll = { showAllRows = !showAllRows }
                 )
@@ -259,27 +264,18 @@ private fun HeaderSection() {
 // ---------------------------------------------------------------------------
 @Composable
 private fun PratinjauLaporanCard(
+    tableRows: List<TableRowData>? = null,
     showAllRows: Boolean,
     onToggleShowAll: () -> Unit
 ) {
-    val initialRows = remember {
-        listOf(
-            TableRowData("12\nMaret\n2026", "Lipbalm", "Lifestyle", Color(0xFFFEF08A), Color(0xFF854D0E)),
-            TableRowData("14\nMaret\n2026", "Nasi\nGoreng", "Makanan", Color(0xFFFBCFE8), Color(0xFF9F1239)),
-            TableRowData("15\nMaret\n2026", "Travel", "Transport", Color(0xFFE9D5FF), Color(0xFF7E22CE)),
-            TableRowData("17\nMaret\n2026", "Facewash", "Lifestyle", Color(0xFFFEF08A), Color(0xFF854D0E))
-        )
+    val currentFileName = remember {
+        val sdf = SimpleDateFormat("MMMM_yyyy", Locale("id", "ID"))
+        val dateStr = sdf.format(Date()).uppercase(Locale("id", "ID"))
+        "${dateStr}_FINANCE.XLSX"
     }
 
-    val extraRows = remember {
-        listOf(
-            TableRowData("19\nMaret\n2026", "Buku\nTulis", "Edukasi", Color(0xFFBAE6FD), Color(0xFF0369A1)),
-            TableRowData("21\nMaret\n2026", "Kopi\nSusu", "Makanan", Color(0xFFFBCFE8), Color(0xFF9F1239)),
-            TableRowData("24\nMaret\n2026", "Bensin", "Transport", Color(0xFFE9D5FF), Color(0xFF7E22CE))
-        )
-    }
-
-    val displayRows = if (showAllRows) initialRows + extraRows else initialRows
+    val sourceRows = tableRows ?: emptyList()
+    val displayRows = if (showAllRows) sourceRows else sourceRows.take(4)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -331,7 +327,7 @@ private fun PratinjauLaporanCard(
                         color = DarkGreyText
                     )
                     Text(
-                        text = "MARET_2026_FINANCE.XLSX",
+                        text = currentFileName,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = LightGreyText,
@@ -381,52 +377,68 @@ private fun PratinjauLaporanCard(
 
                     HorizontalDivider(color = TableBorderColor, thickness = 1.dp)
 
-                    displayRows.forEachIndexed { index, rowData ->
-                        Row(
+                    if (displayRows.isEmpty()) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                                .padding(vertical = 12.dp, horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 20.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = rowData.tanggal,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DarkGreyText,
-                                lineHeight = 16.sp,
-                                modifier = Modifier.weight(1.1f)
-                            )
-                            VerticalGridDivider()
-                            Text(
-                                text = rowData.deskripsi,
+                                text = "Belum ada transaksi",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = DarkGreyText,
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .padding(horizontal = 4.dp)
+                                color = LightGreyText,
+                                fontWeight = FontWeight.Medium
                             )
-                            VerticalGridDivider()
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
+                        }
+                    } else {
+                        displayRows.forEachIndexed { index, rowData ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .padding(vertical = 12.dp, horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = rowData.kategori,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = rowData.badgeTextColor,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(rowData.badgeBg)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    text = rowData.tanggal,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = DarkGreyText,
+                                    lineHeight = 16.sp,
+                                    modifier = Modifier.weight(1.1f)
                                 )
+                                VerticalGridDivider()
+                                Text(
+                                    text = rowData.deskripsi,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = DarkGreyText,
+                                    modifier = Modifier
+                                        .weight(1.1f)
+                                        .padding(horizontal = 4.dp)
+                                )
+                                VerticalGridDivider()
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = rowData.kategori,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = rowData.badgeTextColor,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(rowData.badgeBg)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
-                        }
 
-                        if (index < displayRows.size - 1) {
-                            HorizontalDivider(color = TableBorderColor, thickness = 1.dp)
+                            if (index < displayRows.size - 1) {
+                                HorizontalDivider(color = TableBorderColor, thickness = 1.dp)
+                            }
                         }
                     }
                 }

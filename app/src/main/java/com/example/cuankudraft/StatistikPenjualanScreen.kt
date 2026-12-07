@@ -54,6 +54,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import java.text.NumberFormat
+import java.util.Locale
 
 // Color definitions matching design specs
 private val PinkPrimary = Color(0xFFEC4899)
@@ -71,14 +73,42 @@ private val DarkGreyText = Color(0xFF1F2937)
 private val LightGreyText = Color(0xFF6B7280)
 private val GreenText = Color(0xFF16A34A)
 
+data class ProductData(
+    val name: String,
+    val salesCount: String,
+    val progress: Float,
+    val price: String,
+    val revenue: String,
+    val stock: String
+)
+
+data class TransactionData(
+    val txId: String,
+    val timeInfo: String,
+    val amount: String,
+    val status: String,
+    val isPinkIcon: Boolean,
+    val itemsSummary: String,
+    val paymentMethod: String
+)
+
 @Composable
 fun StatistikPenjualanScreen(
     onNavigateToPersonal: () -> Unit = {},
-    onNavigateToCatatTransaksi: () -> Unit = {}
+    onNavigateToBeranda: () -> Unit = {},
+    onNavigateToStatistik: () -> Unit = {},
+    onNavigateToCatatTransaksi: () -> Unit = {},
+    onNavigateToChatbot: () -> Unit = {},
+    onNavigateToProfil: () -> Unit = {},
+    totalOmzet: Long = 0L,
+    labaBersih: Long = 0L,
+    salesTrendData: BarChartData? = null,
+    produkTerlarisList: List<ProductData> = emptyList(),
+    transaksiTerakhirList: List<TransactionData> = emptyList()
 ) {
     // Interactivity States
     var selectedPeriod by remember { mutableStateOf("Harian") } // "Harian", "Mingguan", "Bulanan"
-    var selectedSalesBarIndex by remember { mutableIntStateOf(4) } // Default bar 5 (index 4)
+    var selectedSalesBarIndex by remember { mutableIntStateOf(6) } // Default last bar
 
     // Dialog States
     var showNotificationDialog by remember { mutableStateOf(false) }
@@ -109,7 +139,11 @@ fun StatistikPenjualanScreen(
             },
             bottomBar = {
                 SalesBottomNavigationBar(
-                    onNavigateToCatatTransaksi = onNavigateToCatatTransaksi
+                    onNavigateToBeranda = onNavigateToBeranda,
+                    onNavigateToStatistik = onNavigateToStatistik,
+                    onNavigateToCatatTransaksi = onNavigateToCatatTransaksi,
+                    onNavigateToChatbot = onNavigateToChatbot,
+                    onNavigateToProfil = onNavigateToProfil
                 )
             }
         ) { innerPadding ->
@@ -128,10 +162,12 @@ fun StatistikPenjualanScreen(
 
                 // 2. Dua Kartu Ringkasan Utama (Total Omzet & Laba Bersih)
                 TwoSummaryCardsSection(
+                    totalOmzet = totalOmzet,
+                    labaBersih = labaBersih,
                     onClickCard = { showOmzetDetailDialog = true }
                 )
 
-                // 3. Kartu "Tren Penjualan" & Bar Chart 7 Batang
+                // 3. Kartu "Tren Penjualan" & Bar Chart Batang
                 SalesTrendCard(
                     selectedPeriod = selectedPeriod,
                     onPeriodClick = {
@@ -142,16 +178,19 @@ fun StatistikPenjualanScreen(
                         }
                     },
                     selectedBarIndex = selectedSalesBarIndex,
-                    onBarSelected = { selectedSalesBarIndex = it }
+                    onBarSelected = { selectedSalesBarIndex = it },
+                    salesTrendData = salesTrendData
                 )
 
                 // 4. Bagian "Produk Terlaris"
                 ProdukTerlarisSection(
+                    products = produkTerlarisList,
                     onProductClick = { selectedProductDetail = it }
                 )
 
                 // 5. Bagian "Transaksi Terakhir"
                 TransaksiTerakhirSection(
+                    transactions = transaksiTerakhirList,
                     onTxClick = { selectedTxDetail = it }
                 )
 
@@ -170,7 +209,11 @@ fun StatistikPenjualanScreen(
         }
 
         if (showOmzetDetailDialog) {
-            OmzetDetailDialog(onDismiss = { showOmzetDetailDialog = false })
+            OmzetDetailDialog(
+                totalOmzet = totalOmzet,
+                labaBersih = labaBersih,
+                onDismiss = { showOmzetDetailDialog = false }
+            )
         }
 
         if (selectedProductDetail != null) {
@@ -214,9 +257,23 @@ private fun SalesTopAppBar(
             Canvas(modifier = Modifier.size(28.dp)) {
                 val w = size.width
                 val h = size.height
-                drawRoundRect(color = DarkBlueText, cornerRadius = CornerRadius(w * 0.28f), size = size)
-                drawRoundRect(color = Color.White, topLeft = Offset(w * 0.25f, h * 0.25f), size = Size(w * 0.5f, h * 0.5f), cornerRadius = CornerRadius(w * 0.12f), style = Stroke(width = w * 0.1f))
-                drawCircle(color = Color.White, radius = w * 0.08f, center = Offset(w * 0.6f, h * 0.5f))
+                drawRoundRect(
+                    color = MagentaDark,
+                    cornerRadius = CornerRadius(w * 0.28f),
+                    size = size
+                )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(w * 0.25f, h * 0.25f),
+                    size = Size(w * 0.5f, h * 0.5f),
+                    cornerRadius = CornerRadius(w * 0.12f),
+                    style = Stroke(width = w * 0.1f)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = w * 0.08f,
+                    center = Offset(w * 0.6f, h * 0.5f)
+                )
             }
 
             Text(
@@ -338,8 +395,13 @@ private fun SalesSwitcherSection(
 // ---------------------------------------------------------------------------
 @Composable
 private fun TwoSummaryCardsSection(
+    totalOmzet: Long,
+    labaBersih: Long,
     onClickCard: () -> Unit
 ) {
+    val formattedOmzet = NumberFormat.getInstance(Locale("id", "ID")).format(totalOmzet)
+    val formattedLaba = NumberFormat.getInstance(Locale("id", "ID")).format(labaBersih)
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -367,8 +429,8 @@ private fun TwoSummaryCardsSection(
                     letterSpacing = 0.5.sp
                 )
                 Text(
-                    text = "Rp 23 jt",
-                    fontSize = 20.sp,
+                    text = "Rp $formattedOmzet",
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = DarkMaroonText
                 )
@@ -386,7 +448,7 @@ private fun TwoSummaryCardsSection(
                         drawLine(color = GreenText, start = Offset(w * 0.8f, h * 0.55f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
                     }
                     Text(
-                        text = "+12.5%",
+                        text = if (totalOmzet > 0) "+0.0%" else "0%",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = GreenText
@@ -418,8 +480,8 @@ private fun TwoSummaryCardsSection(
                     letterSpacing = 0.5.sp
                 )
                 Text(
-                    text = "Rp 12.8jt",
-                    fontSize = 20.sp,
+                    text = "Rp $formattedLaba",
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = DarkMaroonText
                 )
@@ -437,7 +499,7 @@ private fun TwoSummaryCardsSection(
                         drawLine(color = GreenText, start = Offset(w * 0.8f, h * 0.55f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
                     }
                     Text(
-                        text = "+8.2%",
+                        text = if (labaBersih > 0) "+0.0%" else "0%",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = GreenText
@@ -449,28 +511,29 @@ private fun TwoSummaryCardsSection(
 }
 
 // ---------------------------------------------------------------------------
-// 4. KARTU "TREN PENJUALAN" & BAR CHART 7 BATANG
+// 4. KARTU "TREN PENJUALAN" & BAR CHART BATANG
 // ---------------------------------------------------------------------------
 @Composable
 private fun SalesTrendCard(
     selectedPeriod: String,
     onPeriodClick: () -> Unit,
     selectedBarIndex: Int,
-    onBarSelected: (Int) -> Unit
+    onBarSelected: (Int) -> Unit,
+    salesTrendData: BarChartData? = null
 ) {
     val subtitleText = when (selectedPeriod) {
-        "Harian" -> "Februari 2026"
-        "Mingguan" -> "Q1 2026"
-        else -> "Tahun 2026"
+        "Harian" -> "Periode Terbaru"
+        "Mingguan" -> "Minggu Ini"
+        else -> "Bulan Ini"
     }
 
-    val dateLabels = listOf("01 Feb", "08 Feb", "15 Feb", "22 Feb", "29 Feb")
+    val dateLabels = salesTrendData?.labels ?: listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Ming")
+    val barHeights = salesTrendData?.heights ?: listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+    val barOmzets = salesTrendData?.nominals ?: listOf("0", "0", "0", "0", "0", "0", "0")
 
-    // 7 Bar heights & omzet values
-    val barHeights = listOf(0.40f, 0.65f, 0.35f, 0.72f, 0.95f, 0.55f, 0.60f)
-    val barOmzets = listOf("2.100.000", "3.450.000", "1.800.000", "3.900.000", "4.850.000", "2.800.000", "3.100.000")
+    val currentBarOmzet = barOmzets.getOrElse(selectedBarIndex) { "0" }
 
-    val currentBarOmzet = barOmzets.getOrElse(selectedBarIndex) { "4.850.000" }
+    val isChartEmpty = barHeights.all { it == 0f } || barHeights.isEmpty()
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -539,54 +602,89 @@ private fun SalesTrendCard(
                 )
             }
 
-            // 7 Vertical Capsule Bars
+            // Vertical Capsule Bars or Empty State
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(140.dp),
-                contentAlignment = Alignment.BottomCenter
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    barHeights.forEachIndexed { index, fillRatio ->
-                        val isSelected = index == selectedBarIndex
-                        val barColor = if (isSelected) PinkPrimary else PinkPastel.copy(alpha = 0.7f)
+                if (isChartEmpty) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    ) {
+                        Canvas(modifier = Modifier.size(36.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val iconColor = PinkPrimary.copy(alpha = 0.45f)
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable { onBarSelected(index) }
-                        ) {
-                            Box(
+                            drawRoundRect(color = iconColor, topLeft = Offset(w * 0.15f, h * 0.55f), size = Size(w * 0.18f, h * 0.45f), cornerRadius = CornerRadius(2.dp.toPx()))
+                            drawRoundRect(color = iconColor, topLeft = Offset(w * 0.41f, h * 0.25f), size = Size(w * 0.18f, h * 0.75f), cornerRadius = CornerRadius(2.dp.toPx()))
+                            drawRoundRect(color = iconColor, topLeft = Offset(w * 0.67f, h * 0.4f), size = Size(w * 0.18f, h * 0.6f), cornerRadius = CornerRadius(2.dp.toPx()))
+                        }
+
+                        Text(
+                            text = "Belum ada data penjualan",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DarkGreyText,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = "Catat transaksi usaha untuk melihat tren penjualan",
+                            fontSize = 11.sp,
+                            color = LightGreyText,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        barHeights.forEachIndexed { index, fillRatio ->
+                            val isSelected = index == selectedBarIndex
+                            val barColor = if (isSelected) PinkPrimary else PinkPastel.copy(alpha = 0.7f)
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .fillMaxHeight(fillRatio)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(barColor)
-                            )
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clickable { onBarSelected(index) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.55f)
+                                        .fillMaxHeight(fillRatio)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(barColor)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // X-Axis Date Labels (5 labels spaced across)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                dateLabels.forEach { label ->
-                    Text(
-                        text = label,
-                        fontSize = 10.sp,
-                        color = LightGreyText,
-                        textAlign = TextAlign.Center
-                    )
+            // X-Axis Date Labels (Only shown when chart has data)
+            if (!isChartEmpty) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    dateLabels.forEach { label ->
+                        Text(
+                            text = label,
+                            fontSize = 10.sp,
+                            color = LightGreyText,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -596,27 +694,11 @@ private fun SalesTrendCard(
 // ---------------------------------------------------------------------------
 // 5. BAGIAN "PRODUK TERLARIS"
 // ---------------------------------------------------------------------------
-private data class ProductData(
-    val name: String,
-    val salesCount: String,
-    val progress: Float,
-    val price: String,
-    val revenue: String,
-    val stock: String
-)
-
 @Composable
 private fun ProdukTerlarisSection(
+    products: List<ProductData>,
     onProductClick: (ProductData) -> Unit
 ) {
-    val products = remember {
-        listOf(
-            ProductData("Brownie Bites", "420 Porsi", 0.85f, "Rp 25.000", "Rp 10.500.000", "35 Porsi"),
-            ProductData("Iced Matcha Latte", "315 Gelas", 0.65f, "Rp 22.000", "Rp 6.930.000", "50 Gelas"),
-            ProductData("Cheesecake Jar", "185 Jar", 0.40f, "Rp 30.000", "Rp 5.550.000", "12 Jar")
-        )
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Produk Terlaris",
@@ -637,45 +719,61 @@ private fun ProdukTerlarisSection(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                products.forEachIndexed { index, product ->
-                    Column(
+                if (products.isEmpty()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onProductClick(product) },
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Text(
+                            text = "Belum ada data transaksi",
+                            fontSize = 13.sp,
+                            color = LightGreyText,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    products.forEachIndexed { index, product ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onProductClick(product) },
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = product.name,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DarkGreyText
-                            )
-                            Text(
-                                text = product.salesCount,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DarkMaroonText
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = product.name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkGreyText
+                                )
+                                Text(
+                                    text = product.salesCount,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkMaroonText
+                                )
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { product.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape),
+                                color = PinkPrimary,
+                                trackColor = PinkPillBg,
                             )
                         }
 
-                        LinearProgressIndicator(
-                            progress = { product.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
-                            color = PinkPrimary,
-                            trackColor = PinkPillBg,
-                        )
-                    }
-
-                    if (index < products.size - 1) {
-                        HorizontalDivider(color = PinkPillBg, thickness = 1.dp)
+                        if (index < products.size - 1) {
+                            HorizontalDivider(color = PinkPillBg, thickness = 1.dp)
+                        }
                     }
                 }
             }
@@ -686,43 +784,11 @@ private fun ProdukTerlarisSection(
 // ---------------------------------------------------------------------------
 // 6. BAGIAN "TRANSAKSI TERAKHIR"
 // ---------------------------------------------------------------------------
-private data class TransactionData(
-    val txId: String,
-    val timeInfo: String,
-    val amount: String,
-    val status: String,
-    val isPinkIcon: Boolean,
-    val itemsSummary: String,
-    val paymentMethod: String
-)
-
 @Composable
 private fun TransaksiTerakhirSection(
+    transactions: List<TransactionData>,
     onTxClick: (TransactionData) -> Unit
 ) {
-    val transactions = remember {
-        listOf(
-            TransactionData(
-                txId = "#TX-99021",
-                timeInfo = "2 menit yang lalu • 3 Items",
-                amount = "Rp 145.000",
-                status = "LUNAS",
-                isPinkIcon = true,
-                itemsSummary = "2x Brownie Bites, 1x Iced Matcha Latte",
-                paymentMethod = "QRIS"
-            ),
-            TransactionData(
-                txId = "#TX-99020",
-                timeInfo = "15 menit yang lalu • 1 Item",
-                amount = "Rp 35.000",
-                status = "LUNAS",
-                isPinkIcon = false,
-                itemsSummary = "1x Cheesecake Jar",
-                paymentMethod = "Tunai"
-            )
-        )
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Transaksi Terakhir",
@@ -731,86 +797,106 @@ private fun TransaksiTerakhirSection(
             color = DarkGreyText
         )
 
-        transactions.forEach { tx ->
+        if (transactions.isEmpty()) {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onTxClick(tx) },
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Belum ada data transaksi",
+                        fontSize = 13.sp,
+                        color = LightGreyText,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        } else {
+            transactions.forEach { tx ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onTxClick(tx) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Icon Box (Pink or Blue pastel)
-                        val iconBg = if (tx.isPinkIcon) PinkPillBg else BlueBg
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(iconBg),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Canvas(modifier = Modifier.size(20.dp)) {
-                                val w = size.width
-                                val h = size.height
-                                val strokeW = 2.dp.toPx()
-                                val iconColor = if (tx.isPinkIcon) DarkMaroonText else DarkBlueText
+                            val iconBg = if (tx.isPinkIcon) PinkPillBg else BlueBg
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(iconBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.size(20.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val strokeW = 2.dp.toPx()
+                                    val iconColor = if (tx.isPinkIcon) DarkMaroonText else DarkBlueText
 
-                                if (tx.isPinkIcon) {
-                                    // Bag Icon
-                                    drawRoundRect(color = iconColor, topLeft = Offset(w * 0.2f, h * 0.35f), size = Size(w * 0.6f, h * 0.55f), cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(width = strokeW))
-                                    drawArc(color = iconColor, startAngle = 180f, sweepAngle = 180f, useCenter = false, topLeft = Offset(w * 0.35f, h * 0.15f), size = Size(w * 0.3f, h * 0.4f), style = Stroke(width = strokeW))
-                                } else {
-                                    // Bill Icon
-                                    drawRoundRect(color = iconColor, topLeft = Offset(w * 0.15f, h * 0.25f), size = Size(w * 0.7f, h * 0.5f), cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(width = strokeW))
-                                    drawCircle(color = iconColor, radius = h * 0.12f, center = Offset(w * 0.5f, h * 0.5f), style = Stroke(width = strokeW))
+                                    if (tx.isPinkIcon) {
+                                        drawRoundRect(color = iconColor, topLeft = Offset(w * 0.2f, h * 0.35f), size = Size(w * 0.6f, h * 0.55f), cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(width = strokeW))
+                                        drawArc(color = iconColor, startAngle = 180f, sweepAngle = 180f, useCenter = false, topLeft = Offset(w * 0.35f, h * 0.15f), size = Size(w * 0.3f, h * 0.4f), style = Stroke(width = strokeW))
+                                    } else {
+                                        drawRoundRect(color = iconColor, topLeft = Offset(w * 0.15f, h * 0.25f), size = Size(w * 0.7f, h * 0.5f), cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(width = strokeW))
+                                        drawCircle(color = iconColor, radius = h * 0.12f, center = Offset(w * 0.5f, h * 0.5f), style = Stroke(width = strokeW))
+                                    }
                                 }
+                            }
+
+                            Column {
+                                Text(
+                                    text = tx.txId,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkGreyText
+                                )
+                                Text(
+                                    text = tx.timeInfo,
+                                    fontSize = 11.sp,
+                                    color = LightGreyText
+                                )
                             }
                         }
 
-                        Column {
+                        Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = tx.txId,
+                                text = tx.amount,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = DarkGreyText
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = tx.timeInfo,
-                                fontSize = 11.sp,
-                                color = LightGreyText
+                                text = tx.status,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF166534),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFDCFCE7))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
-                    }
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = tx.amount,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = DarkGreyText
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = tx.status,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF166534),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color(0xFFDCFCE7))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
                     }
                 }
             }
@@ -911,9 +997,9 @@ private fun SalesNotificationDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SalesNotifRow("Pencapaian Target", "Omzet bulan ini telah mencapai 92% dari target toko Rp 25jt.")
+                    SalesNotifRow("Pencapaian Target", "Pencapaian omzet dihitung langsung dari transaksi toko Anda.")
                     HorizontalDivider(color = PinkPillBg)
-                    SalesNotifRow("Produk Terlaris", "Brownie Bites memimpin penjualan minggu ini dengan 420 porsi terjual.")
+                    SalesNotifRow("Produk Terlaris", "Daftar produk teratas diurutkan berdasarkan jumlah penjualan aktual.")
                 }
 
                 Button(
@@ -944,8 +1030,15 @@ private fun SalesNotifRow(title: String, desc: String) {
 // ---------------------------------------------------------------------------
 @Composable
 private fun OmzetDetailDialog(
+    totalOmzet: Long,
+    labaBersih: Long,
     onDismiss: () -> Unit
 ) {
+    val formattedOmzet = NumberFormat.getInstance(Locale("id", "ID")).format(totalOmzet)
+    val formattedLaba = NumberFormat.getInstance(Locale("id", "ID")).format(labaBersih)
+    val hpp = (totalOmzet - labaBersih).coerceAtLeast(0L)
+    val formattedHpp = NumberFormat.getInstance(Locale("id", "ID")).format(hpp)
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -970,9 +1063,9 @@ private fun OmzetDetailDialog(
 
                 HorizontalDivider(color = PinkPillBg)
 
-                SalesSummaryDetailRow("Total Omzet Kotor", "Rp 23.000.000")
-                SalesSummaryDetailRow("Total Biaya Modal (HPP)", "Rp 10.200.000")
-                SalesSummaryDetailRow("Laba Bersih Usaha", "Rp 12.800.000")
+                SalesSummaryDetailRow("Total Omzet Kotor", "Rp $formattedOmzet")
+                SalesSummaryDetailRow("Total Biaya Modal (HPP)", "Rp $formattedHpp")
+                SalesSummaryDetailRow("Laba Bersih Usaha", "Rp $formattedLaba")
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -1085,7 +1178,7 @@ private fun TransactionReceiptDialog(
 
                 HorizontalDivider(color = PinkPillBg)
 
-                SalesSummaryDetailRow("Waktu Transaksi", tx.timeInfo.split("•")[0].trim())
+                SalesSummaryDetailRow("Waktu Transaksi", tx.timeInfo)
                 SalesSummaryDetailRow("Rincian Item", tx.itemsSummary)
                 SalesSummaryDetailRow("Metode Pembayaran", tx.paymentMethod)
                 SalesSummaryDetailRow("Total Pembayaran", tx.amount)
@@ -1109,7 +1202,7 @@ private fun TransactionReceiptDialog(
 }
 
 // ---------------------------------------------------------------------------
-// POP-UP DIALOG SUKSES UNDUH LAPORAN PENJUALAN (GAMBAR KEDUA)
+// POP-UP DIALOG SUKSES UNDUH LAPORAN PENJUALAN
 // ---------------------------------------------------------------------------
 @Composable
 private fun SalesDownloadSuccessDialog(
@@ -1129,7 +1222,6 @@ private fun SalesDownloadSuccessDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Soft green circle with green check mark
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -1153,7 +1245,6 @@ private fun SalesDownloadSuccessDialog(
                     }
                 }
 
-                // Title
                 Text(
                     text = "Laporan Berhasil\nDiunduh!",
                     fontSize = 20.sp,
@@ -1163,7 +1254,6 @@ private fun SalesDownloadSuccessDialog(
                     lineHeight = 26.sp
                 )
 
-                // Subtitle
                 Text(
                     text = "File Anda telah tersimpan di perangkat. Silakan periksa folder unduhan Anda.",
                     fontSize = 13.sp,
@@ -1174,7 +1264,6 @@ private fun SalesDownloadSuccessDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Full-width pink button "Tutup"
                 Button(
                     onClick = onDismiss,
                     modifier = Modifier
@@ -1201,7 +1290,11 @@ private fun SalesDownloadSuccessDialog(
 // ---------------------------------------------------------------------------
 @Composable
 private fun SalesBottomNavigationBar(
-    onNavigateToCatatTransaksi: () -> Unit = {}
+    onNavigateToBeranda: () -> Unit = {},
+    onNavigateToStatistik: () -> Unit = {},
+    onNavigateToCatatTransaksi: () -> Unit = {},
+    onNavigateToChatbot: () -> Unit = {},
+    onNavigateToProfil: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1224,7 +1317,7 @@ private fun SalesBottomNavigationBar(
                     title = "Beranda",
                     isSelected = false,
                     iconType = SalesBottomIconType.BERANDA,
-                    onClick = { }
+                    onClick = onNavigateToBeranda
                 )
 
                 // 2. Laporan (Active Tab #2)
@@ -1232,7 +1325,7 @@ private fun SalesBottomNavigationBar(
                     title = "Laporan",
                     isSelected = true,
                     iconType = SalesBottomIconType.LAPORAN,
-                    onClick = { }
+                    onClick = onNavigateToStatistik
                 )
 
                 // Gap for Center FAB
@@ -1243,7 +1336,7 @@ private fun SalesBottomNavigationBar(
                     title = "Chatbot",
                     isSelected = false,
                     iconType = SalesBottomIconType.CHATBOT,
-                    onClick = { }
+                    onClick = onNavigateToChatbot
                 )
 
                 // 4. Profil
@@ -1251,7 +1344,7 @@ private fun SalesBottomNavigationBar(
                     title = "Profil",
                     isSelected = false,
                     iconType = SalesBottomIconType.PROFIL,
-                    onClick = { }
+                    onClick = onNavigateToProfil
                 )
             }
         }

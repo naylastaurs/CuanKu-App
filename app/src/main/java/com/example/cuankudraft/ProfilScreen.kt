@@ -1373,7 +1373,7 @@ fun CustomerServiceScreen(
     )
 
     fun openWhatsApp() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/6281234567890?text=Halo%20Tim%20CuanKu,%20saya%20butuh%20bantuan"))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/6282178252703?text=Halo%20Tim%20CuanKu,%20saya%20butuh%20bantuan"))
         try {
             context.startActivity(intent)
         } catch (e: Exception) {
@@ -1525,7 +1525,7 @@ fun CustomerServiceScreen(
                     ) {
                         Text("Customer Service CuanKu", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = DarkGreyText)
                         HorizontalDivider(color = PinkBg)
-                        Text("Nomor WhatsApp CS: +62 812-3456-7890\n\nPesan: \"Halo Tim CuanKu, saya butuh bantuan\"", fontSize = 13.sp, color = DarkGreyText, textAlign = TextAlign.Center, lineHeight = 18.sp)
+                        Text("Nomor WhatsApp CS: +62 821-7825-2703\n\nPesan: \"Halo Tim CuanKu, saya butuh bantuan\"", fontSize = 13.sp, color = DarkGreyText, textAlign = TextAlign.Center, lineHeight = 18.sp)
                         Button(onClick = { showWhatsappDialog = false }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = PinkPrimary)) {
                             Text("Tutup", color = Color.White, fontWeight = FontWeight.Bold)
                         }

@@ -1,5 +1,7 @@
 package com.example.cuankudraft
 
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -85,15 +87,39 @@ fun StatistikScreen(
     onNavigateToCatatTransaksi: () -> Unit = {},
     onNavigateToDashboard: () -> Unit = {},
     onNavigateToChatbot: () -> Unit = {},
-    onNavigateToProfil: () -> Unit = {}
+    onNavigateToProfil: () -> Unit = {},
+    totalPengeluaranPersonal: Long? = null,
+    totalPenjualanUsaha: Long? = null,
+    barChartData: BarChartData? = null,
+    breakdownData: ExpenseBreakdownData? = null,
+    aiTip: String? = null,
+    labaBersihUsaha: Long = 0L,
+    salesTrendDataUsaha: BarChartData? = null,
+    produkTerlarisList: List<ProductData> = emptyList(),
+    transaksiTerakhirList: List<TransactionData> = emptyList(),
+    totalPemasukan: Long = 0L,
+    financeNotification: FinanceNotificationData? = null,
+    getBarChartData: ((isPersonal: Boolean, isBulanan: Boolean) -> BarChartData)? = null
 ) {
     // Mode States
     var isPersonalMode by remember { mutableStateOf(true) } // true: Personal, false: Penjualan
+    var isBulanan by remember { mutableStateOf(true) } // true: Bulanan, false: Tahunan
+
+    val activeBarChartData = getBarChartData?.invoke(isPersonalMode, isBulanan) ?: barChartData
 
     if (!isPersonalMode) {
         StatistikPenjualanScreen(
             onNavigateToPersonal = { isPersonalMode = true },
-            onNavigateToCatatTransaksi = onNavigateToCatatTransaksi
+            onNavigateToBeranda = onNavigateToDashboard,
+            onNavigateToStatistik = onNavigateToLaporan,
+            onNavigateToCatatTransaksi = onNavigateToCatatTransaksi,
+            onNavigateToChatbot = onNavigateToChatbot,
+            onNavigateToProfil = onNavigateToProfil,
+            totalOmzet = totalPenjualanUsaha ?: 0L,
+            labaBersih = labaBersihUsaha,
+            salesTrendData = salesTrendDataUsaha,
+            produkTerlarisList = produkTerlarisList,
+            transaksiTerakhirList = transaksiTerakhirList
         )
     } else {
         var isBulanan by remember { mutableStateOf(true) } // true: Bulanan, false: Tahunan
@@ -145,7 +171,13 @@ fun StatistikScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     // 1. Kartu Total Utama (Personal vs Penjualan)
-                    TotalExpenseCard(isPersonalMode = isPersonalMode)
+                    TotalExpenseCard(
+                        isPersonalMode = isPersonalMode,
+                        totalPengeluaranPersonal = totalPengeluaranPersonal,
+                        totalPenjualanUsaha = totalPenjualanUsaha,
+                        totalPemasukan = totalPemasukan,
+                        labaBersihUsaha = labaBersihUsaha
+                    )
 
                     // 2. Switcher Mode: "Statistik Personal" vs "Statistik Penjualan"
                     ModeSwitcherSection(
@@ -164,23 +196,29 @@ fun StatistikScreen(
                         isBulanan = isBulanan,
                         onBulananToggle = { isBulanan = it },
                         selectedBarIndex = selectedBarIndex,
-                        onBarSelected = { selectedBarIndex = it }
+                        onBarSelected = { selectedBarIndex = it },
+                        barChartData = activeBarChartData
                     )
 
                     // 5. Expense Breakdown Section (Donut Chart + Legend Grid)
                     ExpenseBreakdownSection(
                         isPersonalMode = isPersonalMode,
-                        onNavigateToLaporan = onNavigateToLaporan
+                        onNavigateToLaporan = onNavigateToLaporan,
+                        breakdownData = breakdownData
                     )
 
                     // 6. Kartu Financial AI Assistant (Interactive Tip Cycle)
-                    FinancialAIAssistantCard(isPersonalMode = isPersonalMode)
+                    FinancialAIAssistantCard(
+                        isPersonalMode = isPersonalMode,
+                        aiTip = aiTip
+                    )
 
                     // 7. Bagian Kategori Pengeluaran / Penjualan
                     KategoriSection(
                         isPersonalMode = isPersonalMode,
                         onNavigateToLaporan = onNavigateToLaporan,
-                        onCategoryClick = { selectedCategoryDetail = it }
+                        onCategoryClick = { selectedCategoryDetail = it },
+                        categoryDataList = breakdownData?.categoryDataList
                     )
 
                     Spacer(modifier = Modifier.height(24.dp))
@@ -190,6 +228,7 @@ fun StatistikScreen(
             // Notification Dialog
             if (showNotificationDialog) {
                 NotificationDialog(
+                    financeNotification = financeNotification,
                     onDismiss = { showNotificationDialog = false }
                 )
             }
@@ -296,11 +335,29 @@ private fun TopAppBarSection(
 // ---------------------------------------------------------------------------
 @Composable
 private fun TotalExpenseCard(
-    isPersonalMode: Boolean
+    isPersonalMode: Boolean,
+    totalPengeluaranPersonal: Long? = null,
+    totalPenjualanUsaha: Long? = null,
+    totalPemasukan: Long = 0L,
+    labaBersihUsaha: Long = 0L
 ) {
     val titleText = if (isPersonalMode) "TOTAL PENGELUARAN" else "TOTAL PENJUALAN"
-    val amountText = if (isPersonalMode) "Rp 2.850.000" else "Rp 4.500.000"
-    val badgeText = if (isPersonalMode) "Aman (12%)" else "Naik (18%)"
+    val valAmount = if (isPersonalMode) (totalPengeluaranPersonal ?: 0L) else (totalPenjualanUsaha ?: 0L)
+    val amountText = "Rp " + NumberFormat.getInstance(Locale("id", "ID")).format(valAmount)
+
+    val badgeText = if (isPersonalMode) {
+        if (valAmount == 0L) "Aman (0%)"
+        else if (totalPemasukan > 0L) {
+            val pct = ((valAmount.toDouble() / totalPemasukan.toDouble()) * 100).toInt().coerceIn(0, 100)
+            if (pct < 80) "Aman ($pct%)" else "Waspada ($pct%)"
+        } else "Waspada (100%)"
+    } else {
+        if (valAmount == 0L) "Naik (0%)"
+        else {
+            val pct = if (valAmount > 0L) ((labaBersihUsaha.toDouble() / valAmount.toDouble()) * 100).toInt().coerceIn(0, 100) else 0
+            "Naik ($pct%)"
+        }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -532,33 +589,28 @@ private fun BarChartYellowCard(
     isBulanan: Boolean,
     onBulananToggle: (Boolean) -> Unit,
     selectedBarIndex: Int,
-    onBarSelected: (Int) -> Unit
+    onBarSelected: (Int) -> Unit,
+    barChartData: BarChartData? = null
 ) {
-    val periodLabels = if (isBulanan) {
-        listOf("Okt", "Nov", "Des", "Jan", "Feb", "Mar")
-    } else {
-        listOf("2021", "2022", "2023", "2024", "2025", "2026")
-    }
+    val cal = java.util.Calendar.getInstance()
+    val monthFormat = java.text.SimpleDateFormat("MMM", java.util.Locale("id", "ID"))
+    val currentMonthShort = monthFormat.format(cal.time)
+    val currentYear = cal.get(java.util.Calendar.YEAR)
 
-    val periodNominals = if (isPersonalMode) {
-        if (isBulanan) {
-            listOf("1.400k", "1.650k", "2.100k", "1.900k", "2.050k", "1.800k")
-        } else {
-            listOf("18.5M", "21.2M", "24.0M", "22.8M", "25.4M", "28.5M")
-        }
-    } else {
-        if (isBulanan) {
-            listOf("3.200k", "3.800k", "4.900k", "4.100k", "4.200k", "4.500k")
-        } else {
-            listOf("35.0M", "42.0M", "48.5M", "51.0M", "54.2M", "60.0M")
-        }
-    }
+    cal.add(java.util.Calendar.MONTH, -1)
+    val prevMonthShort = monthFormat.format(cal.time)
+    val prevYear = currentYear - 1
 
-    val barHeights = listOf(0.45f, 0.60f, 0.85f, 0.70f, 0.95f, 0.75f)
-
-    val currentLabel = periodLabels.getOrElse(selectedBarIndex) { "Mar" }
-    val currentAmount = periodNominals.getOrElse(selectedBarIndex) { "1.800k" }
     val titleType = if (isPersonalMode) "Pengeluaran" else "Penjualan"
+    val defaultTitle = if (isBulanan) "$titleType $currentMonthShort" else "$titleType $currentYear"
+    val defaultComparison = if (isBulanan) "0% dari $prevMonthShort" else "0% dari $prevYear"
+
+    val headerTitle = barChartData?.titleLabel ?: defaultTitle
+    val formattedAmt = barChartData?.totalAmountFormatted ?: "Rp 0"
+    val compText = barChartData?.comparisonText ?: defaultComparison
+
+    val barHeights = barChartData?.heights ?: listOf(0f, 0f, 0f, 0f, 0f, 0f)
+    val isChartEmpty = barHeights.all { it == 0f } || barHeights.isEmpty()
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -599,7 +651,7 @@ private fun BarChartYellowCard(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "$titleType\n$currentLabel",
+                        text = headerTitle,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF713F12),
@@ -609,13 +661,13 @@ private fun BarChartYellowCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "Rp $currentAmount",
+                        text = formattedAmt,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF713F12)
                     )
                     Text(
-                        text = if (isPersonalMode) "↓ 12% dari Feb" else "↑ 18% dari Feb",
+                        text = compText,
                         fontSize = 11.sp,
                         color = Color(0xFF713F12).copy(alpha = 0.8f)
                     )
@@ -626,32 +678,65 @@ private fun BarChartYellowCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(130.dp),
-                contentAlignment = Alignment.BottomCenter
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    barHeights.forEachIndexed { index, fillRatio ->
-                        val isSelected = index == selectedBarIndex
-                        val barColor = if (isSelected) PinkAccentButton else Color(0xFFD4C27A)
+                if (isChartEmpty) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    ) {
+                        Canvas(modifier = Modifier.size(32.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val iconColor = Color(0xFF713F12).copy(alpha = 0.45f)
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable { onBarSelected(index) }
-                        ) {
-                            Box(
+                            drawRoundRect(color = iconColor, topLeft = Offset(w * 0.15f, h * 0.55f), size = Size(w * 0.18f, h * 0.45f), cornerRadius = CornerRadius(2.dp.toPx()))
+                            drawRoundRect(color = iconColor, topLeft = Offset(w * 0.41f, h * 0.25f), size = Size(w * 0.18f, h * 0.75f), cornerRadius = CornerRadius(2.dp.toPx()))
+                            drawRoundRect(color = iconColor, topLeft = Offset(w * 0.67f, h * 0.4f), size = Size(w * 0.18f, h * 0.6f), cornerRadius = CornerRadius(2.dp.toPx()))
+                        }
+
+                        Text(
+                            text = "Belum ada data pengeluaran pada periode ini",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF713F12).copy(alpha = 0.85f),
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = "Catat transaksi untuk melihat grafik tren",
+                            fontSize = 10.sp,
+                            color = Color(0xFF713F12).copy(alpha = 0.65f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        barHeights.forEachIndexed { index, fillRatio ->
+                            val isSelected = index == selectedBarIndex
+                            val barColor = if (isSelected) PinkAccentButton else Color(0xFFD4C27A)
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.65f)
-                                    .fillMaxHeight(fillRatio)
-                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                    .background(barColor)
-                            )
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clickable { onBarSelected(index) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.65f)
+                                        .fillMaxHeight(fillRatio)
+                                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                        .background(barColor)
+                                )
+                            }
                         }
                     }
                 }
@@ -693,25 +778,11 @@ private fun PillToggleItem(
 @Composable
 private fun ExpenseBreakdownSection(
     isPersonalMode: Boolean,
-    onNavigateToLaporan: () -> Unit
+    onNavigateToLaporan: () -> Unit,
+    breakdownData: ExpenseBreakdownData? = null
 ) {
-    val totalAmount = if (isPersonalMode) "Rp 1.800k" else "Rp 4.500k"
-
-    val legendItems = if (isPersonalMode) {
-        listOf(
-            LegendData("Makanan & Minuman", "Rp 720.000 (40%)", PinkPrimary),
-            LegendData("Edukasi", "Rp 450.000 (30%)", BluePrimary),
-            LegendData("Transport", "Rp 360.000 (20%)", PurplePrimary),
-            LegendData("Lifestyle", "Rp 270.000 (10%)", YellowPrimary)
-        )
-    } else {
-        listOf(
-            LegendData("Produk Terlaris", "Rp 1.800.000 (40%)", PinkPrimary),
-            LegendData("Kemasan & Botol", "Rp 1.350.000 (30%)", BluePrimary),
-            LegendData("Ongkos Kirim", "Rp 900.000 (20%)", PurplePrimary),
-            LegendData("Promosi Ads", "Rp 450.000 (10%)", YellowPrimary)
-        )
-    }
+    val totalAmount = breakdownData?.totalAmountText ?: "Rp 0"
+    val legendItems = breakdownData?.legendItems ?: emptyList()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -748,53 +819,34 @@ private fun ExpenseBreakdownSection(
                         val chartSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                         val chartTopLeft = Offset(outerOffset, outerOffset)
 
-                        val gap = 6f
-                        var startAngle = 270f
-
-                        val items = listOf(
-                            Pair(144f, PinkPrimary),
-                            Pair(108f, BluePrimary),
-                            Pair(72f, PurplePrimary),
-                            Pair(36f, YellowPrimary)
-                        )
-
-                        for ((angle, color) in items) {
-                            val sweepAngle = angle - gap
+                        if (legendItems.isEmpty()) {
                             drawArc(
-                                color = color,
-                                startAngle = startAngle + (gap / 2f),
-                                sweepAngle = sweepAngle,
+                                color = Color(0xFFE5E7EB),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
                                 useCenter = false,
                                 topLeft = chartTopLeft,
                                 size = chartSize,
                                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                             )
-                            startAngle += angle
-                        }
+                        } else {
+                            val gap = 6f
+                            var startAngle = 270f
+                            val totalSumAngle = 360f
 
-                        val innerStrokeWidth = 6.dp.toPx()
-                        val innerOffset = strokeWidth + innerStrokeWidth
-                        val innerSize = Size(size.width - (innerOffset * 2), size.height - (innerOffset * 2))
-                        val innerTopLeft = Offset(innerOffset, innerOffset)
-
-                        var innerStartAngle = 270f
-                        val innerItems = listOf(
-                            Pair(144f, PinkBg),
-                            Pair(108f, BlueBg),
-                            Pair(72f, PurpleBg),
-                            Pair(36f, YellowBg)
-                        )
-                        for ((angle, color) in innerItems) {
-                            drawArc(
-                                color = color,
-                                startAngle = innerStartAngle + (gap / 2f),
-                                sweepAngle = angle - gap,
-                                useCenter = false,
-                                topLeft = innerTopLeft,
-                                size = innerSize,
-                                style = Stroke(width = innerStrokeWidth, cap = StrokeCap.Round)
-                            )
-                            innerStartAngle += angle
+                            legendItems.forEach { item ->
+                                val sweepAngle = (totalSumAngle / legendItems.size.toFloat()) - gap
+                                drawArc(
+                                    color = item.color,
+                                    startAngle = startAngle + (gap / 2f),
+                                    sweepAngle = sweepAngle.coerceAtLeast(5f),
+                                    useCenter = false,
+                                    topLeft = chartTopLeft,
+                                    size = chartSize,
+                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                                )
+                                startAngle += (totalSumAngle / legendItems.size.toFloat())
+                            }
                         }
                     }
 
@@ -817,40 +869,40 @@ private fun ExpenseBreakdownSection(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                if (legendItems.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        LegendItem(
-                            modifier = Modifier.weight(1f),
-                            color = legendItems[0].color,
-                            title = legendItems[0].title,
-                            subtitle = legendItems[0].subtitle
-                        )
-                        LegendItem(
-                            modifier = Modifier.weight(1f),
-                            color = legendItems[1].color,
-                            title = legendItems[1].title,
-                            subtitle = legendItems[1].subtitle
+                        Text(
+                            text = "Belum ada data transaksi",
+                            fontSize = 13.sp,
+                            color = LightGreyText,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        LegendItem(
-                            modifier = Modifier.weight(1f),
-                            color = legendItems[2].color,
-                            title = legendItems[2].title,
-                            subtitle = legendItems[2].subtitle
-                        )
-                        LegendItem(
-                            modifier = Modifier.weight(1f),
-                            color = legendItems[3].color,
-                            title = legendItems[3].title,
-                            subtitle = legendItems[3].subtitle
-                        )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        legendItems.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                rowItems.forEach { legend ->
+                                    LegendItem(
+                                        modifier = Modifier.weight(1f),
+                                        color = legend.color,
+                                        title = legend.title,
+                                        subtitle = legend.subtitle
+                                    )
+                                }
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -858,7 +910,7 @@ private fun ExpenseBreakdownSection(
     }
 }
 
-private data class LegendData(
+data class LegendData(
     val title: String,
     val subtitle: String,
     val color: Color
@@ -903,33 +955,13 @@ private fun LegendItem(
 // ---------------------------------------------------------------------------
 @Composable
 private fun FinancialAIAssistantCard(
-    isPersonalMode: Boolean
+    isPersonalMode: Boolean,
+    aiTip: String? = null
 ) {
-    var aiTipIndex by remember { mutableIntStateOf(0) }
-
-    val personalTips = remember {
-        listOf(
-            "Pengeluaran kamu menurun 12% dibandingkan bulan lalu. Pertahankan kebiasaan baik ini dan tetap bijak dalam mengatur prioritas agar kondisi keuangan semakin stabil.",
-            "Alokasi Makanan & Minuman mencapai 40% dari total pengeluaran. Cobalah food prep mingguan untuk menghemat hingga Rp 250.000 bulan ini.",
-            "Pengeluaran kategori Lifestyle berada di angka aman (10%). Kamu memiliki potensi sisa anggaran Rp 350.000 yang dapat disisihkan ke tabungan darurat."
-        )
-    }
-
-    val salesTips = remember {
-        listOf(
-            "Penjualan bisnis kamu meningkat 18% bulan ini! Produk terlaris memberikan margin tertinggi. Tingkatkan stok untuk menganticipasi permintaan minggu depan.",
-            "Biaya promosi ads (10%) menghasilkan Return on Ad Spend (ROAS) sebesar 4.2x. Sangat direkomendasikan menambah anggaran promosi sebesar 5%.",
-            "Efisiensi pengemasan berhasil menekan HPP sebesar 8%. Pertahankan vendor bahan baku saat ini untuk menjaga margin keuntungan bisnis."
-        )
-    }
-
-    val activeTips = if (isPersonalMode) personalTips else salesTips
-    val currentTip = activeTips.getOrElse(aiTipIndex % activeTips.size) { activeTips[0] }
+    val tipText = aiTip ?: "Belum ada data transaksi."
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { aiTipIndex = (aiTipIndex + 1) % activeTips.size },
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -969,24 +1001,18 @@ private fun FinancialAIAssistantCard(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                AnimatedContent(
-                    targetState = currentTip,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "AITipAnimation"
-                ) { tipText ->
-                    Text(
-                        text = tipText,
-                        fontSize = 12.sp,
-                        color = DarkMaroonText.copy(alpha = 0.9f),
-                        lineHeight = 17.sp
-                    )
-                }
+                Text(
+                    text = tipText,
+                    fontSize = 12.sp,
+                    color = DarkMaroonText.copy(alpha = 0.9f),
+                    lineHeight = 17.sp
+                )
             }
         }
     }
 }
 
-private enum class CategoryIconType {
+enum class CategoryIconType {
     FOOD, TRANSPORT, EDUCATION, LIFESTYLE
 }
 
@@ -997,25 +1023,11 @@ private enum class CategoryIconType {
 private fun KategoriSection(
     isPersonalMode: Boolean,
     onNavigateToLaporan: () -> Unit,
-    onCategoryClick: (String) -> Unit
+    onCategoryClick: (String) -> Unit,
+    categoryDataList: List<CategoryData>? = null
 ) {
     val sectionTitle = if (isPersonalMode) "Kategori Pengeluaran" else "Kategori Penjualan"
-
-    val categories = if (isPersonalMode) {
-        listOf(
-            CategoryData("Makanan &\nMinuman", "Rp 720.000", PinkPrimary, PinkBg, 0.40f, CategoryIconType.FOOD),
-            CategoryData("Transport", "Rp 360.000", PurplePrimary, PurpleBg, 0.20f, CategoryIconType.TRANSPORT),
-            CategoryData("Edukasi", "Rp 450.000", BluePrimary, BlueBg, 0.30f, CategoryIconType.EDUCATION),
-            CategoryData("Lifestyle", "Rp 270.000", YellowPrimary, YellowBg, 0.10f, CategoryIconType.LIFESTYLE)
-        )
-    } else {
-        listOf(
-            CategoryData("Produk Terlaris", "Rp 1.800.000", PinkPrimary, PinkBg, 0.40f, CategoryIconType.FOOD),
-            CategoryData("Kemasan & Botol", "Rp 1.350.000", BluePrimary, BlueBg, 0.30f, CategoryIconType.EDUCATION),
-            CategoryData("Ongkos Kirim", "Rp 900.000", PurplePrimary, PurpleBg, 0.20f, CategoryIconType.TRANSPORT),
-            CategoryData("Promosi Ads", "Rp 450.000", YellowPrimary, YellowBg, 0.10f, CategoryIconType.LIFESTYLE)
-        )
-    }
+    val categories = categoryDataList ?: emptyList()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -1049,7 +1061,7 @@ private fun KategoriSection(
     }
 }
 
-private data class CategoryData(
+data class CategoryData(
     val title: String,
     val amount: String,
     val accentColor: Color,
@@ -1188,8 +1200,11 @@ private fun CategoryCard(
 // ---------------------------------------------------------------------------
 @Composable
 private fun NotificationDialog(
+    financeNotification: FinanceNotificationData? = null,
     onDismiss: () -> Unit
 ) {
+    val statusText = financeNotification?.budgetStatusMessage ?: "Belum ada transaksi yang tercatat pada bulan ini."
+    val reminderText = financeNotification?.billReminderMessage ?: "Tidak ada tagihan jatuh tempo dalam 7 hari ke depan."
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1241,12 +1256,12 @@ private fun NotificationDialog(
                 ) {
                     NotificationItemRow(
                         title = "Status Anggaran Bulan Ini",
-                        desc = "Pengeluaran Anda sejauh ini berada pada batas aman (12% lebih hemat)."
+                        desc = statusText
                     )
                     HorizontalDivider(color = Color(0xFFF3E8FF))
                     NotificationItemRow(
                         title = "Pengingat Tagihan",
-                        desc = "Tidak ada tagihan jatuh tempo dalam 7 hari ke depan."
+                        desc = reminderText
                     )
                 }
 

@@ -1,18 +1,23 @@
 package com.example.cuankudraft
 
+import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cuankudraft.ui.theme.CuankuDraftTheme
+import com.google.firebase.auth.FirebaseAuth
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -38,7 +43,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             CuankuDraftTheme {
-                var currentScreen by remember { mutableStateOf(Screen.Onboarding) }
+                val mainViewModel: MainViewModel = viewModel()
+
+                val auth = FirebaseAuth.getInstance()
+                val isUserLoggedIn = auth.currentUser != null
+
+                var currentScreen by remember {
+                    mutableStateOf(if (isUserLoggedIn) Screen.Dashboard else Screen.Onboarding)
+                }
+
                 var targetIsPribadiMode by remember { mutableStateOf(true) }
                 var targetTipsArticleId by remember { mutableStateOf<Int?>(null) }
 
@@ -46,31 +59,57 @@ class MainActivity : ComponentActivity() {
                 var isCoobyPro by remember { mutableStateOf(false) }
                 var freeQuestionCount by remember { mutableIntStateOf(0) }
 
-                // App-level state for User Profile
-                var fullName by remember { mutableStateOf("Nayla Siti Taurissa") }
-                var username by remember { mutableStateOf("naylataurissa") }
-                var nickname by remember { mutableStateOf("Nayla") }
-                var userEmail by remember { mutableStateOf("naylasititaurissa@gmail.com") }
+                // Local profile image URI state
                 var profileImageUri by remember { mutableStateOf<Uri?>(null) }
 
-                // App-level state for total balance & recent transactions
-                var totalBalance by remember { mutableLongStateOf(2500000L) }
+                val transactions by mainViewModel.transactions.collectAsState()
+                val userProfile by mainViewModel.userProfile.collectAsState()
 
-                val dashboardTransactions = remember {
-                    mutableStateListOf(
-                        DashboardTransactionData("Bensin", "Tadi Siang, 14:20", "-Rp20.000", false, DashboardCategoryType.TRANSPORT),
-                        DashboardTransactionData("Transfer Masuk", "Kemarin, 09:15", "+Rp 1.000.000", true, DashboardCategoryType.BANK),
-                        DashboardTransactionData("Ayam Geprek", "2 hari lalu, 12:30", "-Rp 10.000", false, DashboardCategoryType.FOOD)
-                    )
+                val totalBalance = mainViewModel.getTotalBalance()
+                val dashboardTransactions = mainViewModel.getDashboardTransactions()
+                val laporanTableRows = mainViewModel.getLaporanTableRows()
+                val pribadiCategories = mainViewModel.getPribadiCategories()
+                val usahaCategories = mainViewModel.getUsahaCategories()
+                val totalPengeluaranPersonal = mainViewModel.getTotalPengeluaranPersonal()
+                val totalPenjualanUsaha = mainViewModel.getTotalPenjualanUsaha()
+
+                val fullName = userProfile?.name?.takeIf { it.isNotBlank() } ?: auth.currentUser?.displayName ?: "Nayla Siti Taurissa"
+                val username = userProfile?.username?.takeIf { it.isNotBlank() } ?: auth.currentUser?.email?.substringBefore("@") ?: "naylataurissa"
+                val nickname = userProfile?.nickname?.takeIf { it.isNotBlank() } ?: fullName.substringBefore(" ")
+                val userEmail = userProfile?.email?.takeIf { it.isNotBlank() } ?: auth.currentUser?.email ?: "naylasititaurissa@gmail.com"
+
+                val context = LocalContext.current
+                var backPressedTime by remember { mutableStateOf(0L) }
+
+                // 1. BackHandler for Dashboard / Beranda: Double back within 2 seconds to exit
+                BackHandler(enabled = currentScreen == Screen.Dashboard) {
+                    val currentTime = System.currentTimeMillis()
+                    if (currentTime - backPressedTime < 2000) {
+                        (context as? Activity)?.finish()
+                    } else {
+                        backPressedTime = currentTime
+                        Toast.makeText(
+                            context,
+                            "Geser/tekan sekali lagi untuk keluar dari CuanKu",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
 
-                // Dynamic Category Lists
-                val pribadiCategories = remember {
-                    mutableStateListOf("Makanan", "Belanja", "Transport", "Tagihan", "Lifestyle", "Kesehatan", "Edukasi")
+                // 2. BackHandler for all other app screens: Navigate back to Dashboard first
+                BackHandler(
+                    enabled = currentScreen != Screen.Dashboard &&
+                            currentScreen != Screen.Onboarding &&
+                            currentScreen != Screen.Login &&
+                            currentScreen != Screen.Register &&
+                            currentScreen != Screen.ForgotPassword
+                ) {
+                    currentScreen = Screen.Dashboard
                 }
 
-                val usahaCategories = remember {
-                    mutableStateListOf("Stok Barang", "Pembelian", "Distribusi", "Tagihan", "Operasional", "Kesehatan", "Gaji")
+                // 3. BackHandler for Auth sub-screens: Return to Login
+                BackHandler(enabled = currentScreen == Screen.ForgotPassword || currentScreen == Screen.Register) {
+                    currentScreen = Screen.Login
                 }
 
                 when (currentScreen) {
@@ -84,8 +123,7 @@ class MainActivity : ComponentActivity() {
                         AuthScreen(
                             initialIsLogin = false,
                             onAuthSuccess = { name, email ->
-                                nickname = name
-                                userEmail = email
+                                mainViewModel.updateProfile(name, email.substringBefore("@"), name.substringBefore(" "), email)
                                 currentScreen = Screen.Dashboard
                             },
                             onNavigateToForgotPassword = { currentScreen = Screen.ForgotPassword }
@@ -95,8 +133,7 @@ class MainActivity : ComponentActivity() {
                         AuthScreen(
                             initialIsLogin = true,
                             onAuthSuccess = { name, email ->
-                                nickname = name
-                                userEmail = email
+                                mainViewModel.updateProfile(name, email.substringBefore("@"), name.substringBefore(" "), email)
                                 currentScreen = Screen.Dashboard
                             },
                             onNavigateToForgotPassword = { currentScreen = Screen.ForgotPassword }
@@ -113,10 +150,14 @@ class MainActivity : ComponentActivity() {
                             totalBalance = totalBalance,
                             userName = nickname,
                             recentTransactions = dashboardTransactions,
+                            topCategories = mainViewModel.getTopCategoriesForDashboard(),
+                            budgetSummary = mainViewModel.getRingkasanAnggaran(),
+                            streakDays = mainViewModel.calculateStreakDays(),
+                            monthlyGrowth = mainViewModel.calculateMonthlyGrowth(),
                             onNavigateToScanQr = { currentScreen = Screen.ScanQr },
                             onNavigateToStatistik = { currentScreen = Screen.Statistik },
                             onNavigateToCatatTransaksi = { currentScreen = Screen.CatatTransaksi },
-                            onNavigateToLaporanList = { currentScreen = Screen.Laporan },
+                            onNavigateToLaporanList = { currentScreen = Screen.Statistik },
                             onNavigateToTipsTrick = { articleId ->
                                 targetTipsArticleId = articleId
                                 currentScreen = Screen.TipsTrick
@@ -132,7 +173,18 @@ class MainActivity : ComponentActivity() {
                             onNavigateToCatatTransaksi = { currentScreen = Screen.CatatTransaksi },
                             onNavigateToDashboard = { currentScreen = Screen.Dashboard },
                             onNavigateToChatbot = { currentScreen = Screen.Chatbot },
-                            onNavigateToProfil = { currentScreen = Screen.Profil }
+                            onNavigateToProfil = { currentScreen = Screen.Profil },
+                            totalPengeluaranPersonal = totalPengeluaranPersonal,
+                            totalPenjualanUsaha = totalPenjualanUsaha,
+                            barChartData = mainViewModel.getBarChartData(isPersonalMode = true, isBulanan = true),
+                            breakdownData = mainViewModel.getExpenseBreakdown(isPersonalMode = true),
+                            aiTip = mainViewModel.getFinancialAiTip(isPersonalMode = true),
+                            labaBersihUsaha = mainViewModel.getTotalKeuntunganUsaha(),
+                            salesTrendDataUsaha = mainViewModel.getSalesTrendData("Harian"),
+                            produkTerlarisList = mainViewModel.getProdukTerlarisUsaha(),
+                            transaksiTerakhirList = mainViewModel.getTransaksiTerakhirUsaha(),
+                            financeNotification = mainViewModel.getFinanceNotification(),
+                            getBarChartData = { isPersonal, isBulanan -> mainViewModel.getBarChartData(isPersonal, isBulanan) }
                         )
                     }
                     Screen.Laporan -> {
@@ -141,7 +193,8 @@ class MainActivity : ComponentActivity() {
                             onNavigateToCatatTransaksi = { currentScreen = Screen.CatatTransaksi },
                             onNavigateToDashboard = { currentScreen = Screen.Dashboard },
                             onNavigateToChatbot = { currentScreen = Screen.Chatbot },
-                            onNavigateToProfil = { currentScreen = Screen.Profil }
+                            onNavigateToProfil = { currentScreen = Screen.Profil },
+                            tableRows = laporanTableRows
                         )
                     }
                     Screen.CatatTransaksi -> {
@@ -155,7 +208,11 @@ class MainActivity : ComponentActivity() {
                             onNavigateToChatbot = { currentScreen = Screen.Chatbot },
                             onNavigateToProfil = { currentScreen = Screen.Profil },
                             pribadiCategories = pribadiCategories,
-                            usahaCategories = usahaCategories
+                            usahaCategories = usahaCategories,
+                            totalKeuntunganUsahaInitial = mainViewModel.getTotalKeuntunganUsaha(),
+                            onSaveTransaction = { amount, type, mode, category, dateMillis, formattedDate, note ->
+                                mainViewModel.addTransaction(amount, type, mode, category, dateMillis, formattedDate, note)
+                            }
                         )
                     }
                     Screen.TambahKategori -> {
@@ -168,15 +225,7 @@ class MainActivity : ComponentActivity() {
                             onNavigateToProfil = { currentScreen = Screen.Profil },
                             onSaveCategory = { newCategoryName, isPribadi ->
                                 if (newCategoryName.isNotBlank()) {
-                                    if (isPribadi) {
-                                        if (!pribadiCategories.contains(newCategoryName)) {
-                                            pribadiCategories.add(newCategoryName)
-                                        }
-                                    } else {
-                                        if (!usahaCategories.contains(newCategoryName)) {
-                                            usahaCategories.add(newCategoryName)
-                                        }
-                                    }
+                                    mainViewModel.addCategory(newCategoryName, isPribadi)
                                 }
                                 currentScreen = Screen.CatatTransaksi
                             }
@@ -190,22 +239,14 @@ class MainActivity : ComponentActivity() {
                             onNavigateToChatbot = { currentScreen = Screen.Chatbot },
                             onNavigateToProfil = { currentScreen = Screen.Profil },
                             onSaveTransaction = { amount, title, categoryName ->
-                                totalBalance -= amount
-                                val catType = when (categoryName) {
-                                    "Transport" -> DashboardCategoryType.TRANSPORT
-                                    "Belanja" -> DashboardCategoryType.SHOPPING
-                                    else -> DashboardCategoryType.FOOD
-                                }
-                                val formattedAmount = NumberFormat.getInstance(Locale("id", "ID")).format(amount)
-                                dashboardTransactions.add(
-                                    0,
-                                    DashboardTransactionData(
-                                        title = title,
-                                        timeInfo = "Baru saja",
-                                        amountText = "-Rp $formattedAmount",
-                                        isIncome = false,
-                                        categoryType = catType
-                                    )
+                                mainViewModel.addTransaction(
+                                    amount = amount,
+                                    type = "Pengeluaran",
+                                    mode = "PRIBADI",
+                                    category = categoryName,
+                                    dateMillis = System.currentTimeMillis(),
+                                    formattedDate = "Baru saja",
+                                    note = title
                                 )
                             }
                         )
@@ -223,7 +264,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Chatbot -> {
                         ChatbotContainerScreen(
                             totalBalance = totalBalance,
-                            totalUsahaProfit = 1345540L,
+                            totalUsahaProfit = mainViewModel.getTotalKeuntunganUsaha(),
                             isCoobyPro = isCoobyPro,
                             freeQuestionCount = freeQuestionCount,
                             onUpdateCoobyPro = { isCoobyPro = it },
@@ -242,13 +283,14 @@ class MainActivity : ComponentActivity() {
                             email = userEmail,
                             profileImageUri = profileImageUri,
                             onUpdateProfile = { name, uname, nick, mail, newUri ->
-                                fullName = name
-                                username = uname
-                                nickname = nick
-                                userEmail = mail
                                 profileImageUri = newUri
+                                mainViewModel.updateProfile(name, uname, nick, mail)
                             },
-                            onLogout = { currentScreen = Screen.Login },
+                            onLogout = {
+                                mainViewModel.logout {
+                                    currentScreen = Screen.Login
+                                }
+                            },
                             onNavigateToBeranda = { currentScreen = Screen.Dashboard },
                             onNavigateToStatistik = { currentScreen = Screen.Statistik },
                             onNavigateToCatatTransaksi = { currentScreen = Screen.CatatTransaksi },

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "766324361944",
+    "project_id": "cuanku-app-ec4e9",
+    "storage_bucket": "cuanku-app-ec4e9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:766324361944:android:4ef215c2c77000dfdaa5ad",
+        "android_client_info": {
+          "package_name": "com.example.cuankudraft"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "766324361944-dm7fdo0o3vmt6ml7drf46vm6c1j2518d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.cuankudraft",
+            "certificate_hash": "99b83f13a46bfda04ea310eb9c70602018d01abb"
+          }
+        },
+        {
+          "client_id": "766324361944-qu82p383hjbl115uc8o47af6sa6hvful.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDpSgA4g_k_G0j_HvR4h2JeIt6BhB-5YcI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "766324361944-qu82p383hjbl115uc8o47af6sa6hvful.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
