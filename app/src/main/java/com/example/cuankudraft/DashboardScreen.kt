@@ -86,9 +86,13 @@ data class DashboardArticleData(
 
 @Composable
 fun DashboardScreen(
-    totalBalance: Long = 2500000L,
+    totalBalance: Long = 0L,
     userName: String = "Nayla",
-    recentTransactions: List<DashboardTransactionData> = defaultDashboardTransactions(),
+    recentTransactions: List<DashboardTransactionData> = emptyList(),
+    topCategories: List<TopCategoryData> = listOf(TopCategoryData("Belum ada data", "Rp 0", 0L), TopCategoryData("Belum ada data", "Rp 0", 0L), TopCategoryData("Belum ada data", "Rp 0", 0L)),
+    budgetSummary: BudgetSummaryData = BudgetSummaryData(0, 0f, "Rp 0", "Belum ada data transaksi"),
+    streakDays: Int = 0,
+    monthlyGrowth: Double = 0.0,
     onNavigateToScanQr: () -> Unit = {},
     onNavigateToStatistik: () -> Unit = {},
     onNavigateToTipsTrick: (articleId: Int?) -> Unit = {},
@@ -130,7 +134,7 @@ fun DashboardScreen(
                 CuanKuBottomBar(
                     activeTab = 0,
                     onNavigateToDashboard = onNavigateToBeranda,
-                    onNavigateToLaporan = onNavigateToLaporanList,
+                    onNavigateToLaporan = onNavigateToStatistik,
                     onNavigateToCatat = onNavigateToCatatTransaksi,
                     onNavigateToChatbot = onNavigateToChatbot,
                     onNavigateToProfil = onNavigateToProfil
@@ -148,12 +152,14 @@ fun DashboardScreen(
                 // 1. Greeting & Streak Card
                 GreetingAndStreakSection(
                     userName = userName,
+                    streakDays = streakDays,
                     onStreakClick = { showStreakDialog = true }
                 )
 
                 // 2. Total Saldo Card
                 TotalBalanceCard(
                     totalBalance = totalBalance,
+                    monthlyGrowth = monthlyGrowth,
                     onClick = { showBalanceDetailDialog = true }
                 )
 
@@ -167,6 +173,8 @@ fun DashboardScreen(
 
                 // 4. Ringkasan Anggaran & Kategori Terboros
                 BudgetAndTopCategoriesSection(
+                    topCategories = topCategories,
+                    budgetSummary = budgetSummary,
                     onSeeAllBudgetClick = { showBudgetDetailDialog = true },
                     onCategoryClick = { selectedCategoryDetail = it }
                 )
@@ -174,7 +182,7 @@ fun DashboardScreen(
                 // 5. Transaksi Terakhir
                 RecentTransactionsSection(
                     transactions = recentTransactions,
-                    onSeeAllTxClick = onNavigateToLaporanList,
+                    onSeeAllTxClick = onNavigateToStatistik,
                     onTxClick = { selectedTxDetail = it }
                 )
 
@@ -201,18 +209,19 @@ fun DashboardScreen(
         }
 
         if (showStreakDialog) {
-            StreakAppreciationDialog(onDismiss = { showStreakDialog = false })
+            StreakAppreciationDialog(streakDays = streakDays, onDismiss = { showStreakDialog = false })
         }
 
         if (showBalanceDetailDialog) {
             BalanceDetailDialog(
                 totalBalance = totalBalance,
+                monthlyGrowth = monthlyGrowth,
                 onDismiss = { showBalanceDetailDialog = false }
             )
         }
 
         if (showBudgetDetailDialog) {
-            BudgetDetailDialog(onDismiss = { showBudgetDetailDialog = false })
+            BudgetDetailDialog(budgetSummary = budgetSummary, onDismiss = { showBudgetDetailDialog = false })
         }
 
         if (selectedCategoryDetail != null) {
@@ -240,11 +249,7 @@ fun DashboardScreen(
 
 // Default 3 initial transaction items
 private fun defaultDashboardTransactions(): List<DashboardTransactionData> {
-    return listOf(
-        DashboardTransactionData("Bensin", "Tadi Siang, 14:20", "-Rp20.000", false, DashboardCategoryType.TRANSPORT),
-        DashboardTransactionData("Transfer Masuk", "Kemarin, 09:15", "+Rp 1.000.000", true, DashboardCategoryType.BANK),
-        DashboardTransactionData("Ayam Geprek", "2 hari lalu, 12:30", "-Rp 10.000", false, DashboardCategoryType.FOOD)
-    )
+    return emptyList()
 }
 
 // ---------------------------------------------------------------------------
@@ -312,6 +317,7 @@ private fun DashboardTopAppBar(
 @Composable
 private fun GreetingAndStreakSection(
     userName: String,
+    streakDays: Int,
     onStreakClick: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -366,15 +372,18 @@ private fun GreetingAndStreakSection(
                     }
                 }
 
+                val titleText = if (streakDays > 0) "$streakDays Hari Berturut-turut!" else "Mulai Streak Kamu!"
+                val subText = if (streakDays > 0) "Pertahankan streak kamu! 🔥" else "Catat transaksi setiap hari 🔥"
+
                 Column {
                     Text(
-                        text = "7 Hari Berturut-turut!",
+                        text = titleText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = DarkGreyText
                     )
                     Text(
-                        text = "Pertahankan streak kamu! 🔥",
+                        text = subText,
                         fontSize = 11.sp,
                         color = LightGreyText
                     )
@@ -390,12 +399,20 @@ private fun GreetingAndStreakSection(
 @Composable
 private fun TotalBalanceCard(
     totalBalance: Long,
+    monthlyGrowth: Double = 0.0,
     onClick: () -> Unit
 ) {
     val formattedBalance = remember(totalBalance) {
         val formatter = NumberFormat.getInstance(Locale("id", "ID"))
         formatter.format(totalBalance)
     }
+
+    val growthFormatted = String.format(Locale("id", "ID"), "%.1f", monthlyGrowth)
+    val badgeText = if (monthlyGrowth == 0.0) "0% bulan ini"
+                    else if (monthlyGrowth > 0.0) "+$growthFormatted% bulan ini"
+                    else "$growthFormatted% bulan ini"
+    val badgeColor = if (monthlyGrowth < 0.0) Color.Red else GreenText
+    val badgeBg = if (monthlyGrowth < 0.0) Color(0xFFFEE2E2) else Color(0xFFDCFCE7)
 
     val cardGradient = Brush.verticalGradient(
         colors = listOf(
@@ -440,11 +457,11 @@ private fun TotalBalanceCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Bright green pill badge
+                    // Bright green or red pill badge
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0xFFDCFCE7))
+                            .background(badgeBg)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -453,15 +470,21 @@ private fun TotalBalanceCard(
                             val w = size.width
                             val h = size.height
                             val strokeW = 1.5.dp.toPx()
-                            drawLine(color = GreenText, start = Offset(w * 0.2f, h * 0.8f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
-                            drawLine(color = GreenText, start = Offset(w * 0.45f, h * 0.2f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
-                            drawLine(color = GreenText, start = Offset(w * 0.8f, h * 0.55f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                            if (monthlyGrowth < 0.0) {
+                                drawLine(color = Color.Red, start = Offset(w * 0.2f, h * 0.2f), end = Offset(w * 0.8f, h * 0.8f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                                drawLine(color = Color.Red, start = Offset(w * 0.45f, h * 0.8f), end = Offset(w * 0.8f, h * 0.8f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                                drawLine(color = Color.Red, start = Offset(w * 0.8f, h * 0.45f), end = Offset(w * 0.8f, h * 0.8f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                            } else {
+                                drawLine(color = GreenText, start = Offset(w * 0.2f, h * 0.8f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                                drawLine(color = GreenText, start = Offset(w * 0.45f, h * 0.2f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                                drawLine(color = GreenText, start = Offset(w * 0.8f, h * 0.55f), end = Offset(w * 0.8f, h * 0.2f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                            }
                         }
                         Text(
-                            text = "+2.5% bulan ini",
+                            text = badgeText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GreenText
+                            color = badgeColor
                         )
                     }
 
@@ -596,6 +619,8 @@ private fun QuickActionButton(
 // ---------------------------------------------------------------------------
 @Composable
 private fun BudgetAndTopCategoriesSection(
+    topCategories: List<TopCategoryData>,
+    budgetSummary: BudgetSummaryData,
     onSeeAllBudgetClick: () -> Unit,
     onCategoryClick: (String) -> Unit
 ) {
@@ -646,7 +671,7 @@ private fun BudgetAndTopCategoriesSection(
                         color = DarkGreyText
                     )
                     Text(
-                        text = "75%",
+                        text = "${budgetSummary.percentage}%",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = DarkGreyText
@@ -654,7 +679,7 @@ private fun BudgetAndTopCategoriesSection(
                 }
 
                 LinearProgressIndicator(
-                    progress = { 0.75f },
+                    progress = { budgetSummary.progress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
@@ -677,29 +702,33 @@ private fun BudgetAndTopCategoriesSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val cat1 = topCategories.getOrNull(0) ?: TopCategoryData("-", "Rp 0", 0L)
+            val cat2 = topCategories.getOrNull(1) ?: TopCategoryData("-", "Rp 0", 0L)
+            val cat3 = topCategories.getOrNull(2) ?: TopCategoryData("-", "Rp 0", 0L)
+
             TopCategoryCard(
                 modifier = Modifier.weight(1f),
-                title = "Makanan",
-                amount = "Rp 378k",
+                title = cat1.title,
+                amount = cat1.amount,
                 bgColor = Color(0xFFFFEDD5),
                 iconColor = Color(0xFFEA580C),
-                onClick = { onCategoryClick("Makanan") }
+                onClick = { if (cat1.title != "-" && cat1.title != "Belum ada data") onCategoryClick(cat1.title) }
             )
             TopCategoryCard(
                 modifier = Modifier.weight(1f),
-                title = "Transport",
-                amount = "Rp 250k",
+                title = cat2.title,
+                amount = cat2.amount,
                 bgColor = Color(0xFFE0F2FE),
                 iconColor = Color(0xFF0284C7),
-                onClick = { onCategoryClick("Transport") }
+                onClick = { if (cat2.title != "-" && cat2.title != "Belum ada data") onCategoryClick(cat2.title) }
             )
             TopCategoryCard(
                 modifier = Modifier.weight(1f),
-                title = "Belanja",
-                amount = "Rp 80k",
+                title = cat3.title,
+                amount = cat3.amount,
                 bgColor = Color(0xFFFCE7F3),
                 iconColor = Color(0xFFEC4899),
-                onClick = { onCategoryClick("Belanja") }
+                onClick = { if (cat3.title != "-" && cat3.title != "Belum ada data") onCategoryClick(cat3.title) }
             )
         }
     }
@@ -814,15 +843,37 @@ private fun RecentTransactionsSection(
             )
         }
 
-        transactions.take(4).forEach { tx ->
+        if (transactions.isEmpty()) {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onTxClick(tx) },
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Belum ada transaksi",
+                        fontSize = 13.sp,
+                        color = LightGreyText,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        } else {
+            transactions.take(4).forEach { tx ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onTxClick(tx) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -905,6 +956,7 @@ private fun RecentTransactionsSection(
             }
         }
     }
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -1043,7 +1095,7 @@ private fun DashboardNotificationDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun StreakAppreciationDialog(onDismiss: () -> Unit) {
+private fun StreakAppreciationDialog(streakDays: Int, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1058,8 +1110,14 @@ private fun StreakAppreciationDialog(onDismiss: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(text = "7 Hari Berturut-turut! 🔥", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = DarkMagenta, textAlign = TextAlign.Center)
-                Text(text = "Hebat sekali! Anda konsisten mencatat keuangan selama sepekan penuh. Kebiasaan baik ini adalah kunci finansial yang stabil.", fontSize = 13.sp, color = LightGreyText, textAlign = TextAlign.Center)
+                val title = if (streakDays > 0) "$streakDays Hari Berturut-turut! 🔥" else "Mulai Streak Kamu! 🔥"
+                val desc = if (streakDays > 0)
+                    "Hebat sekali! Anda konsisten mencatat keuangan selama $streakDays hari berturut-turut. Kebiasaan baik ini adalah kunci finansial yang stabil."
+                else
+                    "Belum ada catatan streak aktif. Mulai catat transaksi Anda hari ini untuk membangun kebiasaan keuangan yang baik!"
+
+                Text(text = title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = DarkMagenta, textAlign = TextAlign.Center)
+                Text(text = desc, fontSize = 13.sp, color = LightGreyText, textAlign = TextAlign.Center)
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(46.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = PinkPrimary)) {
                     Text("Pertahankan!", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -1069,8 +1127,12 @@ private fun StreakAppreciationDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun BalanceDetailDialog(totalBalance: Long, onDismiss: () -> Unit) {
+private fun BalanceDetailDialog(totalBalance: Long, monthlyGrowth: Double, onDismiss: () -> Unit) {
     val formatted = NumberFormat.getInstance(Locale("id", "ID")).format(totalBalance)
+    val growthFormatted = String.format(Locale("id", "ID"), "%.1f", monthlyGrowth)
+    val growthText = if (monthlyGrowth >= 0) "+$growthFormatted%" else "$growthFormatted%"
+    val growthColor = if (monthlyGrowth >= 0) GreenText else Color.Red
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = Color.White, shadowElevation = 16.dp, modifier = Modifier.fillMaxWidth(0.92f)) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1082,7 +1144,7 @@ private fun BalanceDetailDialog(totalBalance: Long, onDismiss: () -> Unit) {
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Pertumbuhan Bulan Ini", fontSize = 13.sp, color = LightGreyText)
-                    Text("+2.5%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GreenText)
+                    Text(growthText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = growthColor)
                 }
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(46.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = PinkPrimary)) {
                     Text("Tutup", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1093,14 +1155,13 @@ private fun BalanceDetailDialog(totalBalance: Long, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun BudgetDetailDialog(onDismiss: () -> Unit) {
+private fun BudgetDetailDialog(budgetSummary: BudgetSummaryData, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = Color.White, shadowElevation = 16.dp, modifier = Modifier.fillMaxWidth(0.92f)) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(text = "Detail Anggaran Bulanan", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = DarkGreyText, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 HorizontalDivider(color = PinkBg)
-                Text(text = "Anggaran Kebutuhan: 75% terpakai (Rp 1.875.000 dari Rp 2.500.000)", fontSize = 13.sp, color = DarkGreyText)
-                Text(text = "Sisa Anggaran: Rp 625.000 (Aman untuk 12 hari ke depan)", fontSize = 13.sp, color = GreenText, fontWeight = FontWeight.Bold)
+                Text(text = budgetSummary.detailMessage, fontSize = 13.sp, color = DarkGreyText)
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(46.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = PinkPrimary)) {
                     Text("Tutup", color = Color.White, fontWeight = FontWeight.Bold)
                 }

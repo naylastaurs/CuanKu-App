@@ -2,10 +2,15 @@ package com.example.cuankudraft
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -124,8 +129,8 @@ enum class TopicContext {
 // ---------------------------------------------------------------------------
 @Composable
 fun ChatbotContainerScreen(
-    totalBalance: Long = 2500000L,
-    totalUsahaProfit: Long = 1345540L,
+    totalBalance: Long = 0L,
+    totalUsahaProfit: Long = 0L,
     isCoobyPro: Boolean = false,
     freeQuestionCount: Int = 0,
     onUpdateCoobyPro: (Boolean) -> Unit = {},
@@ -172,6 +177,60 @@ fun ChatbotContainerScreen(
             )
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// MASCOT ANIMATION HELPER
+// ---------------------------------------------------------------------------
+@Composable
+private fun CoobyMascotImage(
+    modifier: Modifier = Modifier,
+    size: Dp = 220.dp
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        visible = true
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.8f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "MascotScale"
+    )
+
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 600),
+        label = "MascotAlpha"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "MascotFloating")
+    val translationY by infiniteTransition.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "MascotFloatingY"
+    )
+
+    Image(
+        painter = painterResource(id = R.drawable.mascot_welcome_3),
+        contentDescription = "Cooby Mascot",
+        contentScale = ContentScale.Fit,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer(
+                scaleX = scale,
+                scaleY = scale,
+                alpha = alpha,
+                translationY = translationY
+            )
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -244,12 +303,7 @@ fun CoobyIntroScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 // Large Fox Mascot Cooby
-                Image(
-                    painter = painterResource(id = R.drawable.mascot_welcome_3),
-                    contentDescription = "Cooby Mascot",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(220.dp)
-                )
+                CoobyMascotImage(size = 220.dp)
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -299,8 +353,8 @@ fun CoobyIntroScreen(
 // ---------------------------------------------------------------------------
 @Composable
 fun CoobyChatScreen(
-    totalBalance: Long = 2500000L,
-    totalUsahaProfit: Long = 1345540L,
+    totalBalance: Long = 0L,
+    totalUsahaProfit: Long = 0L,
     isCoobyPro: Boolean = false,
     freeQuestionCount: Int = 0,
     onUpdateFreeCount: (Int) -> Unit = {},
@@ -583,12 +637,7 @@ fun CoobyChatScreen(
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.mascot_welcome_3),
-                            contentDescription = "Cooby Header",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(90.dp)
-                        )
+                        CoobyMascotImage(size = 90.dp)
                     }
                 }
 
@@ -796,12 +845,7 @@ fun CoobySubscriptionScreen(
 
                 // Mascot Header with Crown
                 Box(contentAlignment = Alignment.TopEnd) {
-                    Image(
-                        painter = painterResource(id = R.drawable.mascot_welcome_3),
-                        contentDescription = "Pro Cooby",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(130.dp)
-                    )
+                    CoobyMascotImage(size = 130.dp)
                     Text("✨", fontSize = 28.sp, modifier = Modifier.offset(x = 10.dp, y = (-10).dp))
                 }
 
@@ -1016,7 +1060,7 @@ private fun generateCoobyResponse(
             Triple("Tabungan kamu pada bulan ini masih ada $formattedBalance", formattedBalance, TopicContext.SAVINGS)
         }
         q.contains("boros") || q.contains("pengeluaran") -> {
-            Triple("Pengeluaran kamu bulan ini paling banyak pada kategori Makanan (Rp378k) dan Transport (Rp250k). Coba tekan jajan harianmu ya!", "Rp378k", TopicContext.EXPENSE)
+            Triple("Analisis Cooby: Pengeluaran kamu tercatat secara otomatis berdasarkan data transaksi kamu di Cloud Firestore. Tetap tingkatkan pencatatan harianmu ya!", null, TopicContext.EXPENSE)
         }
         q.contains("usaha") || q.contains("bisnis") || q.contains("keuntungan") -> {
             Triple("Keuntungan bersih usaha kamu bulan ini tercatat sebesar $formattedProfit. Pertumbuhan modal usaha sangat baik!", formattedProfit, TopicContext.BUSINESS)

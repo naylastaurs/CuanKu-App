@@ -89,13 +89,15 @@ fun CatatTransaksiScreen(
     onNavigateToChatbot: () -> Unit = {},
     onNavigateToProfil: () -> Unit = {},
     pribadiCategories: List<String> = listOf("Makanan", "Belanja", "Transport", "Tagihan", "Lifestyle", "Kesehatan", "Edukasi"),
-    usahaCategories: List<String> = listOf("Stok Barang", "Pembelian", "Distribusi", "Tagihan", "Operasional", "Kesehatan", "Gaji")
+    usahaCategories: List<String> = listOf("Stok Barang", "Pembelian", "Distribusi", "Tagihan", "Operasional", "Kesehatan", "Gaji"),
+    onSaveTransaction: (amount: Long, type: String, mode: String, category: String, dateMillis: Long, formattedDate: String, note: String) -> Unit = { _, _, _, _, _, _, _ -> },
+    totalKeuntunganUsahaInitial: Long = 0L
 ) {
     // Mode State
     var isPribadiMode by remember { mutableStateOf(true) } // true: PRIBADI, false: USAHA
 
     // Usaha Net Profit State
-    var totalKeuntunganUsaha by remember { mutableLongStateOf(1345540L) }
+    var totalKeuntunganUsaha by remember(totalKeuntunganUsahaInitial) { mutableLongStateOf(totalKeuntunganUsahaInitial) }
     var showProfitDetailDialog by remember { mutableStateOf(false) }
 
     // Form States
@@ -213,14 +215,29 @@ fun CatatTransaksiScreen(
                 SimpanButton(
                     onClick = {
                         val inputVal = amountText.toLongOrNull() ?: 0L
-                        if (!isPribadiMode && inputVal > 0) {
-                            if (selectedType == "Pemasukan") {
-                                totalKeuntunganUsaha += inputVal
-                            } else {
-                                totalKeuntunganUsaha = (totalKeuntunganUsaha - inputVal).coerceAtLeast(0L)
+                        if (inputVal <= 0L) {
+                            SoundHelper.playErrorSound()
+                        } else {
+                            SoundHelper.playSuccessSound()
+                            val modeStr = if (isPribadiMode) "PRIBADI" else "USAHA"
+                            onSaveTransaction(
+                                inputVal,
+                                selectedType,
+                                modeStr,
+                                activeCategory,
+                                selectedDateMillis ?: System.currentTimeMillis(),
+                                formattedDate,
+                                noteText
+                            )
+                            if (!isPribadiMode) {
+                                if (selectedType == "Pemasukan") {
+                                    totalKeuntunganUsaha += inputVal
+                                } else {
+                                    totalKeuntunganUsaha = (totalKeuntunganUsaha - inputVal).coerceAtLeast(0L)
+                                }
                             }
+                            showSuccessDialog = true
                         }
-                        showSuccessDialog = true
                     }
                 )
 
@@ -444,6 +461,8 @@ private fun UsahaTotalProfitCard(
         )
     )
 
+    val growthText = if (totalProfit == 0L) "0% dari bulan lalu" else "+0.0% dari bulan lalu"
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -492,7 +511,7 @@ private fun UsahaTotalProfitCard(
                     }
 
                     Text(
-                        text = "+12.5% dari bulan lalu",
+                        text = growthText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White
@@ -1207,6 +1226,8 @@ private fun ProfitDetailDialog(
         val formatter = NumberFormat.getInstance(Locale("id", "ID"))
         formatter.format(totalProfit)
     }
+    val growthText = if (totalProfit == 0L) "0% dari bulan lalu" else "+0.0% dari bulan lalu"
+    val statusText = if (totalProfit > 0L) "Sangat Sehat & Menguntungkan" else "Belum Ada Transaksi Usaha"
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -1233,8 +1254,8 @@ private fun ProfitDetailDialog(
                 HorizontalDivider(color = PinkBg)
 
                 SummaryRow(label = "Total Keuntungan Bersih", value = "Rp $formattedProfit")
-                SummaryRow(label = "Pertumbuhan", value = "+12.5% dari bulan lalu")
-                SummaryRow(label = "Status Usaha", value = "Sangat Sehat & Menguntungkan")
+                SummaryRow(label = "Pertumbuhan", value = growthText)
+                SummaryRow(label = "Status Usaha", value = statusText)
 
                 Spacer(modifier = Modifier.height(4.dp))
 

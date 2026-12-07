@@ -1,5 +1,7 @@
 package com.example.cuankudraft
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,12 +13,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,8 +34,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,11 +63,23 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import kotlinx.coroutines.delay
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+private const val WEB_CLIENT_ID = "766324361944-qu82p383hjbl115uc8o47af6sa6hvful.apps.googleusercontent.com"
 
 // Colors
 private val BrandBlue = Color(0xFF335C81)
@@ -85,7 +99,13 @@ fun AuthScreen(
     onAuthSuccess: (name: String, email: String) -> Unit = { _, _ -> },
     onNavigateToForgotPassword: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auth = remember { FirebaseAuth.getInstance() }
+    val db = remember { FirebaseFirestore.getInstance() }
+
     var isLoginMode by remember { mutableStateOf(initialIsLogin) }
+    var isLoading by remember { mutableStateOf(false) }
 
     // Login Form State
     var loginEmail by remember { mutableStateOf("") }
@@ -103,16 +123,78 @@ fun AuthScreen(
     // Error & Notification Dialog State
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successNotification by remember { mutableStateOf<String?>(null) }
+    var pendingSuccessUser by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    // Social Auth Modals State
-    var showGoogleModal by remember { mutableStateOf(false) }
-    var showIosModal by remember { mutableStateOf(false) }
+    // Simpan profil user ke Firestore (users/{uid})
+    fun saveUserProfileToFirestore(uid: String, name: String, email: String) {
+        val userData = hashMapOf(
+            "uid" to uid,
+            "name" to name,
+            "email" to email,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("users").document(uid).set(userData, SetOptions.merge())
+    }
+
+    // Google Sign-In Launcher via play-services-auth
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            val idToken = account?.idToken
+            if (idToken != null) {
+                scope.launch {
+                    isLoading = true
+                    errorMessage = null
+                    try {
+                        val credential = GoogleAuthProvider.getCredential(idToken, null)
+                        val authResult = auth.signInWithCredential(credential).await()
+                        val user = authResult.user
+                        if (user != null) {
+                            val name = user.displayName ?: account.displayName ?: "Pengguna"
+                            val email = user.email ?: account.email ?: ""
+                            saveUserProfileToFirestore(user.uid, name, email)
+                            SoundHelper.playSuccessSound()
+                            onAuthSuccess(name, email)
+                        } else {
+                            SoundHelper.playErrorSound()
+                            errorMessage = "Gagal mendapatkan data akun Google."
+                        }
+                    } catch (e: Exception) {
+                        SoundHelper.playErrorSound()
+                        errorMessage = "Login Google gagal: ${e.localizedMessage ?: "Periksa koneksi"}"
+                    } finally {
+                        isLoading = false
+                    }
+                }
+            } else {
+                SoundHelper.playErrorSound()
+                errorMessage = "Gagal mendapatkan Google ID Token."
+            }
+        } catch (e: Exception) {
+            SoundHelper.playErrorSound()
+            errorMessage = "Login Google dibatalkan atau gagal."
+        }
+    }
+
+    fun signInWithGoogle() {
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(WEB_CLIENT_ID)
+            .requestEmail()
+            .build()
+        val client = GoogleSignIn.getClient(context, gso)
+        client.signOut().addOnCompleteListener {
+            googleSignInLauncher.launch(client.signInIntent)
+        }
+    }
 
     val backgroundGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFFFFF5F8), // Soft reddish white top
-            Color(0xFFFBFBE6), // Soft yellowish cream aura
-            Color(0xFFF7ECFC)  // Soft light purple-pink bottom
+            Color(0xFFFFF5F8),
+            Color(0xFFFBFBE6),
+            Color(0xFFF7ECFC)
         )
     )
 
@@ -134,7 +216,6 @@ fun AuthScreen(
             ) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Dynamic Header based on Mode
                 AnimatedContent(
                     targetState = isLoginMode,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -145,7 +226,6 @@ fun AuthScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (isLogin) {
-                            // Login Header: Logo CuanKu
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
@@ -160,7 +240,6 @@ fun AuthScreen(
                                 )
                             }
                         } else {
-                            // Register Header: "Buat Akun"
                             Text(
                                 text = "Buat Akun",
                                 fontSize = 34.sp,
@@ -185,7 +264,6 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Error Text if any
                 if (errorMessage != null) {
                     Text(
                         text = errorMessage!!,
@@ -197,7 +275,6 @@ fun AuthScreen(
                     )
                 }
 
-                // Main White Card Container
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
@@ -210,7 +287,6 @@ fun AuthScreen(
                             .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Switcher Tab "Masuk" vs "Buat Akun"
                         AuthTabSwitcher(
                             isLoginMode = isLoginMode,
                             onTabSelected = {
@@ -221,178 +297,237 @@ fun AuthScreen(
 
                         Spacer(modifier = Modifier.height(24.dp))
 
-                        // Animated Form Content
-                        AnimatedContent(
-                            targetState = isLoginMode,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "FormAnimation"
-                        ) { isLogin ->
-                            if (isLogin) {
-                                // ---------------- LOGIN FORM ----------------
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    // Email Input
-                                    AuthInputField(
-                                        label = "Email",
-                                        value = loginEmail,
-                                        onValueChange = {
-                                            loginEmail = it
-                                            errorMessage = null
-                                        },
-                                        placeholder = "example@email.com",
-                                        iconType = AuthIconType.EMAIL,
-                                        keyboardType = KeyboardType.Email
-                                    )
-
-                                    // Password Input
-                                    AuthInputField(
-                                        label = "Kata Sandi",
-                                        value = loginPassword,
-                                        onValueChange = {
-                                            loginPassword = it
-                                            errorMessage = null
-                                        },
-                                        placeholder = "••••••••",
-                                        iconType = AuthIconType.PASSWORD,
-                                        isPassword = true,
-                                        isPasswordVisible = isLoginPasswordVisible,
-                                        onTogglePasswordVisibility = {
-                                            isLoginPasswordVisible = !isLoginPasswordVisible
-                                        }
-                                    )
-
-                                    // Forgot Password Link
-                                    Box(
+                        if (isLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = PinkPrimary)
+                            }
+                        } else {
+                            AnimatedContent(
+                                targetState = isLoginMode,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                label = "FormAnimation"
+                            ) { isLogin ->
+                                if (isLogin) {
+                                    // ---------------- LOGIN FORM ----------------
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        contentAlignment = Alignment.CenterEnd
+                                        verticalArrangement = Arrangement.spacedBy(16.dp)
                                     ) {
-                                        Text(
-                                            text = "Lupa kata sandi?",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PinkLink,
-                                            modifier = Modifier.clickable { onNavigateToForgotPassword() }
+                                        AuthInputField(
+                                            label = "Email",
+                                            value = loginEmail,
+                                            onValueChange = {
+                                                loginEmail = it
+                                                errorMessage = null
+                                            },
+                                            placeholder = "example@email.com",
+                                            iconType = AuthIconType.EMAIL,
+                                            keyboardType = KeyboardType.Email
+                                        )
+
+                                        AuthInputField(
+                                            label = "Kata Sandi",
+                                            value = loginPassword,
+                                            onValueChange = {
+                                                loginPassword = it
+                                                errorMessage = null
+                                            },
+                                            placeholder = "••••••••",
+                                            iconType = AuthIconType.PASSWORD,
+                                            isPassword = true,
+                                            isPasswordVisible = isLoginPasswordVisible,
+                                            onTogglePasswordVisibility = {
+                                                isLoginPasswordVisible = !isLoginPasswordVisible
+                                            }
+                                        )
+
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) {
+                                            Text(
+                                                text = "Lupa kata sandi?",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PinkLink,
+                                                modifier = Modifier.clickable { onNavigateToForgotPassword() }
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        AuthActionButton(
+                                            text = "MASUK",
+                                            onClick = {
+                                                if (loginEmail.isBlank() || loginPassword.isBlank()) {
+                                                    SoundHelper.playErrorSound()
+                                                    errorMessage = "Email dan kata sandi wajib diisi."
+                                                } else {
+                                                    scope.launch {
+                                                        isLoading = true
+                                                        errorMessage = null
+                                                        try {
+                                                            val res = auth.signInWithEmailAndPassword(
+                                                                loginEmail.trim(),
+                                                                loginPassword
+                                                            ).await()
+                                                            val user = res.user
+                                                            val name = user?.displayName?.takeIf { it.isNotBlank() }
+                                                                ?: loginEmail.substringBefore("@")
+                                                            if (user != null) {
+                                                                saveUserProfileToFirestore(user.uid, name, loginEmail.trim())
+                                                            }
+                                                            SoundHelper.playSuccessSound()
+                                                            onAuthSuccess(name, loginEmail.trim())
+                                                        } catch (_: Exception) {
+                                                            SoundHelper.playErrorSound()
+                                                            errorMessage = "Login gagal: Email atau kata sandi salah."
+                                                        } finally {
+                                                            isLoading = false
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+
+                                        Spacer(modifier = Modifier.height(16.dp))
+
+                                        SocialLoginSeparator()
+
+                                        Spacer(modifier = Modifier.height(14.dp))
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            SocialIconButton(
+                                                type = SocialType.GOOGLE,
+                                                onClick = { signInWithGoogle() }
+                                            )
+                                            Spacer(modifier = Modifier.width(16.dp))
+                                            SocialIconButton(
+                                                type = SocialType.IOS,
+                                                onClick = {
+                                                    errorMessage = "Login Apple hanya tersedia di perangkat iOS."
+                                                }
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    // ---------------- REGISTER FORM ----------------
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        AuthInputField(
+                                            label = "Nama Lengkap",
+                                            value = registerFullName,
+                                            onValueChange = {
+                                                registerFullName = it
+                                                errorMessage = null
+                                            },
+                                            placeholder = "Nama Lengkap",
+                                            iconType = AuthIconType.PERSON
+                                        )
+
+                                        AuthInputField(
+                                            label = "Email",
+                                            value = registerEmail,
+                                            onValueChange = {
+                                                registerEmail = it
+                                                errorMessage = null
+                                            },
+                                            placeholder = "example@email.com",
+                                            iconType = AuthIconType.EMAIL,
+                                            keyboardType = KeyboardType.Email
+                                        )
+
+                                        AuthInputField(
+                                            label = "Kata Sandi",
+                                            value = registerPassword,
+                                            onValueChange = {
+                                                registerPassword = it
+                                                errorMessage = null
+                                            },
+                                            placeholder = "Minimal 6 karakter",
+                                            iconType = AuthIconType.PASSWORD,
+                                            isPassword = true,
+                                            isPasswordVisible = isRegisterPasswordVisible,
+                                            onTogglePasswordVisibility = {
+                                                isRegisterPasswordVisible = !isRegisterPasswordVisible
+                                            }
+                                        )
+
+                                        AuthInputField(
+                                            label = "Konfirmasi Kata Sandi",
+                                            value = registerConfirmPassword,
+                                            onValueChange = {
+                                                registerConfirmPassword = it
+                                                errorMessage = null
+                                            },
+                                            placeholder = "Ulangi kata sandi",
+                                            iconType = AuthIconType.SHIELD_CHECK,
+                                            isPassword = true,
+                                            isPasswordVisible = isRegisterConfirmPasswordVisible,
+                                            onTogglePasswordVisibility = {
+                                                isRegisterConfirmPasswordVisible = !isRegisterConfirmPasswordVisible
+                                            }
+                                        )
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        AuthActionButton(
+                                            text = "DAFTAR",
+                                            onClick = {
+                                                if (registerFullName.isBlank() || registerEmail.isBlank() || registerPassword.isBlank()) {
+                                                    SoundHelper.playErrorSound()
+                                                    errorMessage = "Semua kolom wajib diisi."
+                                                } else if (registerPassword.length < 6) {
+                                                    SoundHelper.playErrorSound()
+                                                    errorMessage = "Kata sandi minimal 6 karakter."
+                                                } else if (registerPassword != registerConfirmPassword) {
+                                                    SoundHelper.playErrorSound()
+                                                    errorMessage = "Konfirmasi kata sandi tidak cocok."
+                                                } else {
+                                                    scope.launch {
+                                                        isLoading = true
+                                                        errorMessage = null
+                                                        try {
+                                                            val res = auth.createUserWithEmailAndPassword(
+                                                                registerEmail.trim(),
+                                                                registerPassword
+                                                            ).await()
+                                                            val user = res.user
+                                                            if (user != null) {
+                                                                val profileUpdates = UserProfileChangeRequest.Builder()
+                                                                    .setDisplayName(registerFullName.trim())
+                                                                    .build()
+                                                                user.updateProfile(profileUpdates).await()
+                                                                saveUserProfileToFirestore(
+                                                                    user.uid,
+                                                                    registerFullName.trim(),
+                                                                    registerEmail.trim()
+                                                                )
+                                                            }
+                                                            pendingSuccessUser = Pair(registerFullName.trim(), registerEmail.trim())
+                                                            SoundHelper.playSuccessSound()
+                                                            successNotification = "Akun berhasil dibuat!"
+                                                        } catch (e: Exception) {
+                                                            SoundHelper.playErrorSound()
+                                                            errorMessage = "Pendaftaran gagal: ${e.localizedMessage}"
+                                                        } finally {
+                                                            isLoading = false
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         )
                                     }
-
-                                    Spacer(modifier = Modifier.height(6.dp))
-
-                                    // MASUK Button
-                                    AuthActionButton(
-                                        text = "MASUK",
-                                        onClick = {
-                                            if (loginEmail.isBlank() || loginPassword.isBlank()) {
-                                                errorMessage = "Email dan kata sandi wajib diisi."
-                                            } else {
-                                                onAuthSuccess("Nayla", loginEmail)
-                                            }
-                                        }
-                                    )
-
-                                    Spacer(modifier = Modifier.height(16.dp))
-
-                                    // Separator & Social Buttons inside Card for Login
-                                    SocialLoginSeparator()
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        SocialIconButton(
-                                            type = SocialType.GOOGLE,
-                                            onClick = { showGoogleModal = true }
-                                        )
-                                        Spacer(modifier = Modifier.width(16.dp))
-                                        SocialIconButton(
-                                            type = SocialType.IOS,
-                                            onClick = { showIosModal = true }
-                                        )
-                                    }
-                                }
-                            } else {
-                                // ---------------- REGISTER FORM ----------------
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    // Full Name Input
-                                    AuthInputField(
-                                        label = "Nama Lengkap",
-                                        value = registerFullName,
-                                        onValueChange = {
-                                            registerFullName = it
-                                            errorMessage = null
-                                        },
-                                        placeholder = "Nama Lengkap",
-                                        iconType = AuthIconType.PERSON
-                                    )
-
-                                    // Email Input
-                                    AuthInputField(
-                                        label = "Email",
-                                        value = registerEmail,
-                                        onValueChange = {
-                                            registerEmail = it
-                                            errorMessage = null
-                                        },
-                                        placeholder = "example@email.com",
-                                        iconType = AuthIconType.EMAIL,
-                                        keyboardType = KeyboardType.Email
-                                    )
-
-                                    // Password Input
-                                    AuthInputField(
-                                        label = "Kata Sandi",
-                                        value = registerPassword,
-                                        onValueChange = {
-                                            registerPassword = it
-                                            errorMessage = null
-                                        },
-                                        placeholder = "Buat Kata Sandi",
-                                        iconType = AuthIconType.PASSWORD,
-                                        isPassword = true,
-                                        isPasswordVisible = isRegisterPasswordVisible,
-                                        onTogglePasswordVisibility = {
-                                            isRegisterPasswordVisible = !isRegisterPasswordVisible
-                                        }
-                                    )
-
-                                    // Confirm Password Input
-                                    AuthInputField(
-                                        label = "Konfirmasi Kata Sandi",
-                                        value = registerConfirmPassword,
-                                        onValueChange = {
-                                            registerConfirmPassword = it
-                                            errorMessage = null
-                                        },
-                                        placeholder = "Ulangi Kata Sandi",
-                                        iconType = AuthIconType.SHIELD_CHECK,
-                                        isPassword = true,
-                                        isPasswordVisible = isRegisterConfirmPasswordVisible,
-                                        onTogglePasswordVisibility = {
-                                            isRegisterConfirmPasswordVisible = !isRegisterConfirmPasswordVisible
-                                        }
-                                    )
-
-                                    Spacer(modifier = Modifier.height(6.dp))
-
-                                    // DAFTAR Button
-                                    AuthActionButton(
-                                        text = "DAFTAR",
-                                        onClick = {
-                                            if (registerFullName.isBlank() || registerEmail.isBlank() || registerPassword.isBlank()) {
-                                                errorMessage = "Seluruh kolom pendaftaran wajib diisi."
-                                            } else if (registerPassword != registerConfirmPassword) {
-                                                errorMessage = "Konfirmasi kata sandi tidak cocok."
-                                            } else {
-                                                successNotification = "Akun berhasil dibuat!"
-                                            }
-                                        }
-                                    )
                                 }
                             }
                         }
@@ -412,13 +547,15 @@ fun AuthScreen(
                             modifier = Modifier.weight(1f),
                             title = "Apple",
                             type = SocialType.IOS,
-                            onClick = { showIosModal = true }
+                            onClick = {
+                                errorMessage = "Login Apple hanya tersedia di perangkat iOS."
+                            }
                         )
                         SocialPillButton(
                             modifier = Modifier.weight(1f),
                             title = "Google",
                             type = SocialType.GOOGLE,
-                            onClick = { showGoogleModal = true }
+                            onClick = { signInWithGoogle() }
                         )
                     }
                 }
@@ -430,8 +567,9 @@ fun AuthScreen(
         // Success Notification Dialog
         if (successNotification != null) {
             Dialog(onDismissRequest = {
+                val userPair = pendingSuccessUser
                 successNotification = null
-                onAuthSuccess("Nayla", registerEmail.ifBlank { "naylasititaurissa@gmail.com" })
+                if (userPair != null) onAuthSuccess(userPair.first, userPair.second)
             }) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -475,8 +613,9 @@ fun AuthScreen(
 
                         Button(
                             onClick = {
+                                val userPair = pendingSuccessUser
                                 successNotification = null
-                                onAuthSuccess("Nayla", registerEmail.ifBlank { "naylasititaurissa@gmail.com" })
+                                if (userPair != null) onAuthSuccess(userPair.first, userPair.second)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -487,310 +626,6 @@ fun AuthScreen(
                             Text(text = "Masuk ke Aplikasi", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
-                }
-            }
-        }
-
-        // Modal 1: Google Account Chooser
-        if (showGoogleModal) {
-            GoogleAccountPickerModal(
-                onDismiss = { showGoogleModal = false },
-                onSelectAccount = { name, email ->
-                    showGoogleModal = false
-                    onAuthSuccess(name, email)
-                }
-            )
-        }
-
-        // Modal 2: Apple ID Sign-In
-        if (showIosModal) {
-            AppleIdSignInModal(
-                onDismiss = { showIosModal = false },
-                onConfirmAppleAuth = { name, email ->
-                    showIosModal = false
-                    onAuthSuccess(name, email)
-                }
-            )
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// GOOGLE ACCOUNT PICKER MODAL
-// ---------------------------------------------------------------------------
-@Composable
-private fun GoogleAccountPickerModal(
-    onDismiss: () -> Unit,
-    onSelectAccount: (name: String, email: String) -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var isLoading by remember { mutableStateOf(false) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color.White,
-            shadowElevation = 16.dp,
-            modifier = Modifier.fillMaxWidth(0.95f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Google Logo G
-                GoogleLogoIcon(size = 32.dp)
-
-                Text(
-                    text = "Pilih akun",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextDark
-                )
-
-                Text(
-                    text = "untuk melanjutkan ke CuanKu",
-                    fontSize = 13.sp,
-                    color = TextGrey,
-                    modifier = Modifier.offset(y = (-10).dp)
-                )
-
-                HorizontalDivider(color = Color(0xFFF0F0F0))
-
-                if (isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = PinkPrimary)
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Account 1: Nayla Siti Taurissa
-                        GoogleAccountRowItem(
-                            initials = "N",
-                            avatarBg = Color(0xFFFCE7F3),
-                            avatarTextColor = PinkPrimary,
-                            name = "Nayla Siti Taurissa",
-                            email = "naylasititaurissa@gmail.com",
-                            onClick = {
-                                scope.launch {
-                                    isLoading = true
-                                    delay(400)
-                                    onSelectAccount("Nayla", "naylasititaurissa@gmail.com")
-                                }
-                            }
-                        )
-
-                        HorizontalDivider(color = Color(0xFFF5F5F5))
-
-                        // Account 2: Nayla Taurissa (Kampus)
-                        GoogleAccountRowItem(
-                            initials = "NT",
-                            avatarBg = Color(0xFFE0F2FE),
-                            avatarTextColor = BrandBlue,
-                            name = "Nayla Taurissa (Kampus)",
-                            email = "nayla.taurissa@student.unsri.ac.id",
-                            onClick = {
-                                scope.launch {
-                                    isLoading = true
-                                    delay(400)
-                                    onSelectAccount("Nayla", "nayla.taurissa@student.unsri.ac.id")
-                                }
-                            }
-                        )
-
-                        HorizontalDivider(color = Color(0xFFF5F5F5))
-
-                        // Add Another Account Option
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    scope.launch {
-                                        isLoading = true
-                                        delay(400)
-                                        onSelectAccount("Nayla", "naylasititaurissa@gmail.com")
-                                    }
-                                }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFF3F4F6)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextGrey)
-                            }
-                            Text("Gunakan akun lain", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextDark)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GoogleAccountRowItem(
-    initials: String,
-    avatarBg: Color,
-    avatarTextColor: Color,
-    name: String,
-    email: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(avatarBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(initials, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = avatarTextColor)
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark)
-            Text(email, fontSize = 12.sp, color = TextGrey)
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// APPLE ID SIGN-IN MODAL
-// ---------------------------------------------------------------------------
-@Composable
-private fun AppleIdSignInModal(
-    onDismiss: () -> Unit,
-    onConfirmAppleAuth: (name: String, email: String) -> Unit
-) {
-    var selectedAppleOption by remember { mutableStateOf(1) } // 1: Share Email, 2: Hide Email
-
-    val emailShare = "nayla.taurissa@icloud.com"
-    val emailHide = "cuanku.nayla89@privaterelay.appleid.com"
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color.White,
-            shadowElevation = 16.dp,
-            modifier = Modifier.fillMaxWidth(0.95f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text("", fontSize = 36.sp, color = Color.Black)
-
-                Text(
-                    text = "Masuk dengan ID Apple",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextDark
-                )
-
-                Text(
-                    text = "Gunakan akun iOS Anda untuk melanjutkan ke CuanKu.",
-                    fontSize = 13.sp,
-                    color = TextGrey,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 18.sp
-                )
-
-                HorizontalDivider(color = Color(0xFFF0F0F0))
-
-                // Profile Info
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF9FAFB))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text("AKUN", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextGrey)
-                        Text("Nayla Siti Taurissa", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
-
-                        HorizontalDivider(color = Color(0xFFE5E7EB))
-
-                        // Radio Option 1: Share Email
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedAppleOption = 1 },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = (selectedAppleOption == 1),
-                                onClick = { selectedAppleOption = 1 },
-                                colors = RadioButtonDefaults.colors(selectedColor = Color.Black)
-                            )
-                            Column {
-                                Text("Bagikan Email Saya", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                                Text(emailShare, fontSize = 11.sp, color = TextGrey)
-                            }
-                        }
-
-                        // Radio Option 2: Hide Email
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedAppleOption = 2 },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = (selectedAppleOption == 2),
-                                onClick = { selectedAppleOption = 2 },
-                                colors = RadioButtonDefaults.colors(selectedColor = Color.Black)
-                            )
-                            Column {
-                                Text("Sembunyikan Email Saya", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                                Text(emailHide, fontSize = 11.sp, color = TextGrey)
-                            }
-                        }
-                    }
-                }
-
-                // Button "Lanjutkan"
-                Button(
-                    onClick = {
-                        val chosenEmail = if (selectedAppleOption == 1) emailShare else emailHide
-                        onConfirmAppleAuth("Nayla", chosenEmail)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Black)
-                ) {
-                    Text("Lanjutkan", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
@@ -899,7 +734,6 @@ private fun AuthInputField(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Left Icon
                 Canvas(modifier = Modifier.size(20.dp)) {
                     val w = size.width
                     val h = size.height
@@ -947,7 +781,6 @@ private fun AuthInputField(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Text Input
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -975,7 +808,6 @@ private fun AuthInputField(
                     }
                 )
 
-                // Right Eye Icon for Password Toggle
                 if (isPassword) {
                     Box(
                         modifier = Modifier
@@ -989,7 +821,6 @@ private fun AuthInputField(
                             val strokeW = 2.dp.toPx()
                             val eyeColor = Color(0xFFC48B9F)
 
-                            // Eye outline
                             val eyePath = Path().apply {
                                 moveTo(w * 0.1f, h * 0.5f)
                                 quadraticTo(w * 0.5f, h * 0.15f, w * 0.9f, h * 0.5f)
@@ -1009,7 +840,7 @@ private fun AuthInputField(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.lineLine(
+private fun DrawScope.lineLine(
     color: Color, start: Offset, end: Offset, strokeWidth: Float
 ) {
     drawLine(color = color, start = start, end = end, strokeWidth = strokeWidth, cap = StrokeCap.Round)
@@ -1038,7 +869,7 @@ private fun AuthActionButton(
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        contentPadding = PaddingValues(0.dp)
     ) {
         Box(
             modifier = Modifier
@@ -1154,13 +985,12 @@ private fun SocialPillButton(
 }
 
 @Composable
-private fun GoogleLogoIcon(size: androidx.compose.ui.unit.Dp = 20.dp) {
+private fun GoogleLogoIcon(size: Dp = 20.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
         val strokeW = 3.dp.toPx()
 
-        // Google G Multicolor
         drawArc(color = Color(0xFFEA4335), startAngle = 200f, sweepAngle = 100f, useCenter = false, topLeft = Offset(0f, 0f), size = Size(w, h), style = Stroke(width = strokeW))
         drawArc(color = Color(0xFF4285F4), startAngle = 300f, sweepAngle = 90f, useCenter = false, topLeft = Offset(0f, 0f), size = Size(w, h), style = Stroke(width = strokeW))
         drawArc(color = Color(0xFF34A853), startAngle = 30f, sweepAngle = 90f, useCenter = false, topLeft = Offset(0f, 0f), size = Size(w, h), style = Stroke(width = strokeW))
