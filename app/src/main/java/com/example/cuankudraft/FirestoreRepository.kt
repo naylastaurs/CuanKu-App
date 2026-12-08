@@ -34,7 +34,10 @@ data class UserProfile(
     val name: String = "",
     val username: String = "",
     val nickname: String = "",
-    val email: String = ""
+    val email: String = "",
+    val photoBase64: String = "",
+    val chatUsageCount: Int = 0,
+    val isPremium: Boolean = false
 )
 
 class FirestoreRepository {
@@ -196,7 +199,22 @@ class FirestoreRepository {
                     val username = snapshot.getString("username") ?: ""
                     val nickname = snapshot.getString("nickname") ?: name.substringBefore(" ")
                     val email = snapshot.getString("email") ?: ""
-                    trySend(UserProfile(uid = uid, name = name, username = username, nickname = nickname.ifBlank { name }, email = email))
+                    val photoBase64 = snapshot.getString("photoBase64") ?: ""
+                    val chatUsageCount = snapshot.getLong("chatUsageCount")?.toInt() ?: 0
+                    val isPremium = snapshot.getBoolean("isPremium") ?: false
+
+                    trySend(
+                        UserProfile(
+                            uid = uid,
+                            name = name,
+                            username = username,
+                            nickname = nickname.ifBlank { name },
+                            email = email,
+                            photoBase64 = photoBase64,
+                            chatUsageCount = chatUsageCount,
+                            isPremium = isPremium
+                        )
+                    )
                 } else {
                     trySend(null)
                 }
@@ -213,6 +231,76 @@ class FirestoreRepository {
                 "username" to username,
                 "nickname" to nickname,
                 "email" to email,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("users").document(uid).set(data, SetOptions.merge()).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Simpan foto profil berformat Base64 ke Cloud Firestore users/{uid}
+    suspend fun updateProfilePhoto(uid: String, photoBase64: String): Boolean {
+        if (uid.isBlank()) return false
+        return try {
+            val data = hashMapOf(
+                "photoBase64" to photoBase64,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("users").document(uid).set(data, SetOptions.merge()).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Increments chatUsageCount by 1 in Cloud Firestore users/{uid}
+    suspend fun incrementChatUsageCount(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return try {
+            val data = hashMapOf<String, Any>(
+                "chatUsageCount" to FieldValue.increment(1)
+            )
+            db.collection("users").document(uid).set(data, SetOptions.merge()).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Simpan transaksi pembayaran langganan ke subscription_transactions
+    suspend fun saveSubscriptionTransaction(uid: String, invoiceId: String, amount: Long, packageTitle: String): Boolean {
+        if (uid.isBlank()) return false
+        return try {
+            val docRef = db.collection("subscription_transactions").document()
+            val data = hashMapOf(
+                "id" to docRef.id,
+                "userId" to uid,
+                "invoiceId" to invoiceId,
+                "amount" to amount,
+                "packageTitle" to packageTitle,
+                "method" to "QRIS",
+                "status" to "PAID",
+                "verifiedAt" to System.currentTimeMillis()
+            )
+            docRef.set(data).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Updates isPremium status in Cloud Firestore users/{uid} (restricted to internal call after payment validation)
+    suspend fun updatePremiumStatus(uid: String, isPremium: Boolean): Boolean {
+        if (uid.isBlank()) return false
+        return try {
+            val data = hashMapOf(
+                "isPremium" to isPremium,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("users").document(uid).set(data, SetOptions.merge()).await()
