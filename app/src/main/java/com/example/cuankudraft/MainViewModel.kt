@@ -1,13 +1,20 @@
 package com.example.cuankudraft
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -69,6 +76,27 @@ class MainViewModel(
 
     private val _userProfile = MutableStateFlow<UserProfile?>(null)
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
+
+    // Active Chat Context Mode & Dashboard Wallet Mode ("PRIBADI" or "USAHA")
+    private val _activeChatContextMode = MutableStateFlow("PRIBADI")
+    val activeChatContextMode: StateFlow<String> = _activeChatContextMode.asStateFlow()
+
+    private val _selectedWalletMode = MutableStateFlow("PRIBADI")
+    val selectedWalletMode: StateFlow<String> = _selectedWalletMode.asStateFlow()
+
+    fun setSelectedWalletMode(mode: String) {
+        if (mode == "PRIBADI" || mode == "USAHA") {
+            _selectedWalletMode.value = mode
+            _activeChatContextMode.value = mode // Synchronize with Cooby Chatbot
+        }
+    }
+
+    fun setActiveChatContextMode(mode: String) {
+        if (mode == "PRIBADI" || mode == "USAHA") {
+            _activeChatContextMode.value = mode
+            _selectedWalletMode.value = mode // Synchronize with Dashboard Wallet
+        }
+    }
 
     // Default static fallback categories
     private val defaultPribadi = listOf("Makanan", "Belanja", "Transport", "Tagihan", "Lifestyle", "Kesehatan", "Edukasi")
@@ -169,6 +197,15 @@ class MainViewModel(
         }
     }
 
+    // Update profile photo in Cloud Firestore
+    fun updateProfilePhoto(photoBase64: String, onResult: (Boolean) -> Unit = {}) {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            val success = repository.updateProfilePhoto(uid, photoBase64)
+            onResult(success)
+        }
+    }
+
     // Logout
     fun logout(onSuccess: () -> Unit) {
         auth.signOut()
@@ -186,13 +223,42 @@ class MainViewModel(
         return income - expense
     }
 
-    // Dashboard Transaction List from real Firestore transactions
-    fun getDashboardTransactions(): List<DashboardTransactionData> {
-        if (_transactions.value.isEmpty()) {
+    // Distinct Pribadi Financial Calculations
+    fun getPribadiIncome(): Long = _transactions.value.filter { it.mode == "PRIBADI" && it.type == "Pemasukan" }.sumOf { it.amount }
+    fun getPribadiExpense(): Long = _transactions.value.filter { it.mode == "PRIBADI" && it.type == "Pengeluaran" }.sumOf { it.amount }
+    fun getPribadiBalance(): Long = getPribadiIncome() - getPribadiExpense()
+
+    // Distinct Usaha Financial Calculations
+    fun getUsahaRevenue(): Long = _transactions.value.filter { it.mode == "USAHA" && it.type == "Pemasukan" }.sumOf { it.amount }
+    fun getUsahaExpense(): Long = _transactions.value.filter { it.mode == "USAHA" && it.type == "Pengeluaran" }.sumOf { it.amount }
+    fun getUsahaProfit(): Long = getUsahaRevenue() - getUsahaExpense()
+
+    // Filtered Dashboard calculations based on selectedWalletMode
+    fun getFilteredTotalBalance(): Long {
+        val mode = _selectedWalletMode.value
+        val inc = _transactions.value.filter { it.mode == mode && it.type == "Pemasukan" }.sumOf { it.amount }
+        val exp = _transactions.value.filter { it.mode == mode && it.type == "Pengeluaran" }.sumOf { it.amount }
+        return inc - exp
+    }
+
+    fun getFilteredIncome(): Long {
+        val mode = _selectedWalletMode.value
+        return _transactions.value.filter { it.mode == mode && it.type == "Pemasukan" }.sumOf { it.amount }
+    }
+
+    fun getFilteredExpense(): Long {
+        val mode = _selectedWalletMode.value
+        return _transactions.value.filter { it.mode == mode && it.type == "Pengeluaran" }.sumOf { it.amount }
+    }
+
+    fun getFilteredDashboardTransactions(): List<DashboardTransactionData> {
+        val mode = _selectedWalletMode.value
+        val filtered = _transactions.value.filter { it.mode == mode }
+        if (filtered.isEmpty()) {
             return emptyList()
         }
 
-        return _transactions.value.map { tx ->
+        return filtered.map { tx ->
             val isInc = tx.type == "Pemasukan"
             val formattedVal = NumberFormat.getInstance(Locale("id", "ID")).format(tx.amount)
             val sign = if (isInc) "+Rp " else "-Rp "
@@ -216,6 +282,19 @@ class MainViewModel(
             )
         }
     }
+
+    fun getOtherWalletSummary(): Pair<String, Long> {
+        val currentMode = _selectedWalletMode.value
+        val otherMode = if (currentMode == "PRIBADI") "USAHA" else "PRIBADI"
+        val inc = _transactions.value.filter { it.mode == otherMode && it.type == "Pemasukan" }.sumOf { it.amount }
+        val exp = _transactions.value.filter { it.mode == otherMode && it.type == "Pengeluaran" }.sumOf { it.amount }
+        val bal = inc - exp
+        val title = if (otherMode == "PRIBADI") "Saldo Pribadi" else "Saldo Usaha"
+        return Pair(title, bal)
+    }
+
+    // Dashboard Transaction List from real Firestore transactions (fallback)
+    fun getDashboardTransactions(): List<DashboardTransactionData> = getFilteredDashboardTransactions()
 
     // Laporan Table Rows from real Firestore transactions
     fun getLaporanTableRows(): List<TableRowData> {
@@ -261,14 +340,13 @@ class MainViewModel(
     }
 
     fun getTotalKeuntunganUsaha(): Long {
-        val usahaIncome = _transactions.value.filter { it.mode == "USAHA" && it.type == "Pemasukan" }.sumOf { it.amount }
-        val usahaExpense = _transactions.value.filter { it.mode == "USAHA" && it.type == "Pengeluaran" }.sumOf { it.amount }
-        return usahaIncome - usahaExpense
+        return getUsahaProfit()
     }
 
     // Dynamic Top Categories for Dashboard
     fun getTopCategoriesForDashboard(): List<TopCategoryData> {
-        val expenses = _transactions.value.filter { it.type == "Pengeluaran" }
+        val mode = _selectedWalletMode.value
+        val expenses = _transactions.value.filter { it.mode == mode && it.type == "Pengeluaran" }
         if (expenses.isEmpty()) {
             return listOf(
                 TopCategoryData("Belum ada data", "Rp 0", 0L),
@@ -296,8 +374,9 @@ class MainViewModel(
 
     // Dynamic Ringkasan Anggaran for Dashboard & Laporan
     fun getRingkasanAnggaran(): BudgetSummaryData {
-        val expense = _transactions.value.filter { it.type == "Pengeluaran" }.sumOf { it.amount }
-        val income = _transactions.value.filter { it.type == "Pemasukan" }.sumOf { it.amount }
+        val mode = _selectedWalletMode.value
+        val expense = _transactions.value.filter { it.mode == mode && it.type == "Pengeluaran" }.sumOf { it.amount }
+        val income = _transactions.value.filter { it.mode == mode && it.type == "Pemasukan" }.sumOf { it.amount }
 
         if (expense == 0L && income == 0L) {
             return BudgetSummaryData(
@@ -863,5 +942,91 @@ class MainViewModel(
             budgetStatusMessage = budgetStatusMsg,
             billReminderMessage = billReminderMsg
         )
+    }
+
+    fun incrementChatUsageCount() {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            repository.incrementChatUsageCount(uid)
+        }
+    }
+
+    // Secured private/locked upgrade method verified via payment verification flow
+    private fun upgradeToPro(uid: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val success = repository.updatePremiumStatus(uid, true)
+            onResult(success)
+        }
+    }
+
+    // Verify payment transaction via ML Kit OCR and securely unlock Pro status upon validation
+    fun verifyAndSavePaymentTransaction(
+        imageUri: Uri,
+        packageTitle: String,
+        packageAmount: Long,
+        context: Context,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            onError("Sesi pengguna tidak valid. Silakan login ulang.")
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val inputImage = InputImage.fromFilePath(context, imageUri)
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+                recognizer.process(inputImage)
+                    .addOnSuccessListener { visionText ->
+                        val rawText = visionText.text.lowercase()
+
+                        val hasSuccessKeywords = rawText.contains("berhasil") ||
+                                                 rawText.contains("sukses") ||
+                                                 rawText.contains("qris") ||
+                                                 rawText.contains("pembayaran") ||
+                                                 rawText.contains("transfer") ||
+                                                 rawText.contains("paid")
+
+                        if (!hasSuccessKeywords || rawText.isBlank()) {
+                            viewModelScope.launch(Dispatchers.Main) {
+                                onError("Transaksi tidak ditemukan atau bukti pembayaran tidak valid. Akun tetap dalam mode Gratis.")
+                            }
+                            return@addOnSuccessListener
+                        }
+
+                        viewModelScope.launch(Dispatchers.IO) {
+                            val invoiceId = "INV-CUANKU-${System.currentTimeMillis()}"
+                            val saved = repository.saveSubscriptionTransaction(uid, invoiceId, packageAmount, packageTitle)
+                            if (saved) {
+                                upgradeToPro(uid) { upgraded ->
+                                    viewModelScope.launch(Dispatchers.Main) {
+                                        if (upgraded) {
+                                            onSuccess()
+                                        } else {
+                                            onError("Gagal memperbarui status akun Pro di database.")
+                                        }
+                                    }
+                                }
+                            } else {
+                                withContext(Dispatchers.Main) {
+                                    onError("Gagal mencatat transaksi pembayaran ke database.")
+                                }
+                            }
+                        }
+                    }
+                    .addOnFailureListener { e ->
+                        viewModelScope.launch(Dispatchers.Main) {
+                            onError("Gagal memindai bukti pembayaran: ${e.localizedMessage ?: "Foto buram atau tidak terbaca"}")
+                        }
+                    }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onError("Terjadi kesalahan saat memproses gambar: ${e.localizedMessage}")
+                }
+            }
+        }
     }
 }

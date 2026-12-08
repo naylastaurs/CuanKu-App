@@ -1,7 +1,11 @@
 package com.example.cuankudraft
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -45,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,9 +60,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +78,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 // Colors matching CuanKu palette
 private val BrandBlue = Color(0xFF335C81)
@@ -83,6 +95,52 @@ private val DarkGreyText = Color(0xFF1F2937)
 private val LightGreyText = Color(0xFF6B7280)
 
 // ---------------------------------------------------------------------------
+// UTILITY FOR BASE64 COMPRESSION & DECODING
+// ---------------------------------------------------------------------------
+fun uriToCompressedBase64(context: Context, uri: Uri): String? {
+    return try {
+        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+        val originalBitmap = BitmapFactory.decodeStream(inputStream)
+        inputStream.close()
+        if (originalBitmap == null) return null
+
+        val maxDim = 200
+        val width = originalBitmap.width
+        val height = originalBitmap.height
+        val scale = Math.min(maxDim.toFloat() / width, maxDim.toFloat() / height)
+
+        val scaledWidth = (width * scale).toInt().coerceAtLeast(1)
+        val scaledHeight = (height * scale).toInt().coerceAtLeast(1)
+
+        val resizedBitmap = Bitmap.createScaledBitmap(originalBitmap, scaledWidth, scaledHeight, true)
+
+        val outputStream = ByteArrayOutputStream()
+        resizedBitmap.compress(Bitmap.CompressFormat.JPEG, 70, outputStream)
+        val byteArray = outputStream.toByteArray()
+
+        android.util.Base64.encodeToString(byteArray, android.util.Base64.NO_WRAP)
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+}
+
+@Composable
+fun rememberBitmapFromBase64(photoBase64: String?): ImageBitmap? {
+    if (photoBase64.isNullOrBlank()) return null
+    return remember(photoBase64) {
+        try {
+            val byteArray = android.util.Base64.decode(photoBase64, android.util.Base64.NO_WRAP)
+            val bitmap = BitmapFactory.decodeByteArray(byteArray, 0, byteArray.size)
+            bitmap?.asImageBitmap()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // CONTAINER SCREEN (MAIN PROFILE vs EDIT PROFILE vs CHANGE PASSWORD vs NOTIF vs HELP vs CS vs ABOUT)
 // ---------------------------------------------------------------------------
 @Composable
@@ -92,7 +150,9 @@ fun ProfilContainerScreen(
     nickname: String = "Nayla",
     email: String = "naylasititaurissa@gmail.com",
     profileImageUri: Uri? = null,
+    photoBase64: String = "",
     onUpdateProfile: (String, String, String, String, Uri?) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePhotoBase64: (String) -> Unit = {},
     onLogout: () -> Unit = {},
     onNavigateToBeranda: () -> Unit = {},
     onNavigateToStatistik: () -> Unit = {},
@@ -113,6 +173,8 @@ fun ProfilContainerScreen(
                 initialNickname = nickname,
                 initialEmail = email,
                 initialImageUri = profileImageUri,
+                photoBase64 = photoBase64,
+                onUpdatePhotoBase64 = onUpdatePhotoBase64,
                 onBack = { subScreen = "MAIN" },
                 onSave = { newFull, newUser, newNick, newEmail, newUri ->
                     onUpdateProfile(newFull, newUser, newNick, newEmail, newUri)
@@ -165,6 +227,7 @@ fun ProfilContainerScreen(
                 username = username,
                 email = email,
                 profileImageUri = profileImageUri,
+                photoBase64 = photoBase64,
                 onNavigateToEdit = { subScreen = "EDIT" },
                 onNavigateToPassword = { subScreen = "PASSWORD" },
                 onNavigateToNotif = { subScreen = "NOTIF" },
@@ -188,6 +251,7 @@ fun ProfilMainScreen(
     username: String,
     email: String,
     profileImageUri: Uri?,
+    photoBase64: String = "",
     onNavigateToEdit: () -> Unit,
     onNavigateToPassword: () -> Unit,
     onNavigateToNotif: () -> Unit,
@@ -238,6 +302,8 @@ fun ProfilMainScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 // Profile Avatar & Info Header
+                val decodedBitmap = rememberBitmapFromBase64(photoBase64)
+
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -250,12 +316,21 @@ fun ProfilMainScreen(
                             .border(3.dp, PinkPrimary, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.mascot_welcome_3),
-                            contentDescription = "Profile Avatar",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (decodedBitmap != null) {
+                            Image(
+                                bitmap = decodedBitmap,
+                                contentDescription = "Foto Profil",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.mascot_welcome_3),
+                                contentDescription = "Profile Avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     Text(
@@ -335,6 +410,8 @@ fun EditProfilScreen(
     initialNickname: String,
     initialEmail: String,
     initialImageUri: Uri?,
+    photoBase64: String = "",
+    onUpdatePhotoBase64: (String) -> Unit = {},
     onBack: () -> Unit,
     onSave: (String, String, String, String, Uri?) -> Unit,
     onNavigateToBeranda: () -> Unit,
@@ -342,6 +419,12 @@ fun EditProfilScreen(
     onNavigateToCatatTransaksi: () -> Unit,
     onNavigateToChatbot: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isUploadingPhoto by remember { mutableStateOf(false) }
+
+    val decodedBitmap = rememberBitmapFromBase64(photoBase64)
+
     var fullNameInput by remember { mutableStateOf(initialFullName) }
     var usernameInput by remember { mutableStateOf(initialUsername) }
     var nicknameInput by remember { mutableStateOf(initialNickname) }
@@ -353,6 +436,19 @@ fun EditProfilScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             imageUri = uri
+            isUploadingPhoto = true
+            scope.launch(Dispatchers.IO) {
+                val base64 = uriToCompressedBase64(context, uri)
+                withContext(Dispatchers.Main) {
+                    isUploadingPhoto = false
+                    if (!base64.isNullOrBlank()) {
+                        onUpdatePhotoBase64(base64)
+                        Toast.makeText(context, "Foto profil berhasil disimpan", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Gagal mengompres foto profil", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
     }
 
@@ -412,12 +508,23 @@ fun EditProfilScreen(
                             .border(3.dp, PinkPrimary, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.mascot_welcome_3),
-                            contentDescription = "Avatar Edit",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (isUploadingPhoto) {
+                            CircularProgressIndicator(color = PinkPrimary, modifier = Modifier.size(36.dp))
+                        } else if (decodedBitmap != null) {
+                            Image(
+                                bitmap = decodedBitmap,
+                                contentDescription = "Avatar Edit",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.mascot_welcome_3),
+                                contentDescription = "Avatar Edit",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     // Camera Icon Button
@@ -1941,7 +2048,7 @@ private fun ProfilSubTopAppBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.clickable { onBackClick() }
             ) {
-                Canvas(modifier = Modifier.size(20.dp)) {
+                Canvas(modifier = Modifier.size(18.dp)) {
                     val w = size.width
                     val h = size.height
                     val strokeW = 2.5.dp.toPx()
@@ -1949,26 +2056,7 @@ private fun ProfilSubTopAppBar(
                     drawLine(color = BrandBlue, start = Offset(w * 0.45f, h * 0.2f), end = Offset(w * 0.15f, h * 0.5f), strokeWidth = strokeW, cap = StrokeCap.Round)
                     drawLine(color = BrandBlue, start = Offset(w * 0.45f, h * 0.8f), end = Offset(w * 0.15f, h * 0.5f), strokeWidth = strokeW, cap = StrokeCap.Round)
                 }
-
-                Text(
-                    text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = BrandBlue
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Canvas(modifier = Modifier.size(20.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    drawRoundRect(color = BrandBlue, cornerRadius = CornerRadius(w * 0.28f), size = size)
-                    drawRoundRect(color = Color.White, topLeft = Offset(w * 0.25f, h * 0.25f), size = Size(w * 0.5f, h * 0.5f), cornerRadius = CornerRadius(w * 0.12f), style = Stroke(width = w * 0.1f))
-                }
-                Text("CuanKu", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
             }
         }
     }
@@ -2014,18 +2102,8 @@ fun PengaturanNotifikasiScreenPreview() {
 fun BantuanScreenPreview() {
     BantuanScreen(
         onBack = {},
-        onNavigateToBeranda = {},
-        onNavigateToStatistik = {},
-        onNavigateToCatatTransaksi = {},
-        onNavigateToChatbot = {}
-    )
-}
-
-@Preview(showBackground = true, showSystemUi = true)
-@Composable
-fun CustomerServiceScreenPreview() {
-    CustomerServiceScreen(
-        onBack = {},
+        onNavigateToCustomerService = {},
+        onNavigateToAboutApp = {},
         onNavigateToBeranda = {},
         onNavigateToStatistik = {},
         onNavigateToCatatTransaksi = {},

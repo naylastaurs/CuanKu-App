@@ -55,18 +55,12 @@ class MainActivity : ComponentActivity() {
                 var targetIsPribadiMode by remember { mutableStateOf(true) }
                 var targetTipsArticleId by remember { mutableStateOf<Int?>(null) }
 
-                // CoobyAI State
-                var isCoobyPro by remember { mutableStateOf(false) }
-                var freeQuestionCount by remember { mutableIntStateOf(0) }
-
                 // Local profile image URI state
                 var profileImageUri by remember { mutableStateOf<Uri?>(null) }
 
                 val transactions by mainViewModel.transactions.collectAsState()
                 val userProfile by mainViewModel.userProfile.collectAsState()
 
-                val totalBalance = mainViewModel.getTotalBalance()
-                val dashboardTransactions = mainViewModel.getDashboardTransactions()
                 val laporanTableRows = mainViewModel.getLaporanTableRows()
                 val pribadiCategories = mainViewModel.getPribadiCategories()
                 val usahaCategories = mainViewModel.getUsahaCategories()
@@ -146,14 +140,28 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     Screen.Dashboard -> {
+                        val selectedWalletMode by mainViewModel.selectedWalletMode.collectAsState()
+                        val filteredBalance = mainViewModel.getFilteredTotalBalance()
+                        val filteredIncome = mainViewModel.getFilteredIncome()
+                        val filteredExpense = mainViewModel.getFilteredExpense()
+                        val filteredTransactions = mainViewModel.getFilteredDashboardTransactions()
+                        val otherWallet = mainViewModel.getOtherWalletSummary()
+
                         DashboardScreen(
-                            totalBalance = totalBalance,
+                            selectedWalletMode = selectedWalletMode,
+                            totalBalance = filteredBalance,
+                            incomeAmount = filteredIncome,
+                            expenseAmount = filteredExpense,
+                            otherWalletTitle = otherWallet.first,
+                            otherWalletBalance = otherWallet.second,
                             userName = nickname,
-                            recentTransactions = dashboardTransactions,
+                            recentTransactions = filteredTransactions,
                             topCategories = mainViewModel.getTopCategoriesForDashboard(),
                             budgetSummary = mainViewModel.getRingkasanAnggaran(),
                             streakDays = mainViewModel.calculateStreakDays(),
                             monthlyGrowth = mainViewModel.calculateMonthlyGrowth(),
+                            photoBase64 = userProfile?.photoBase64,
+                            onWalletModeChange = { mainViewModel.setSelectedWalletMode(it) },
                             onNavigateToScanQr = { currentScreen = Screen.ScanQr },
                             onNavigateToStatistik = { currentScreen = Screen.Statistik },
                             onNavigateToCatatTransaksi = { currentScreen = Screen.CatatTransaksi },
@@ -262,13 +270,28 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     Screen.Chatbot -> {
+                        val activeChatMode by mainViewModel.activeChatContextMode.collectAsState()
+                        val pribadiBalance = mainViewModel.getPribadiBalance()
+                        val pribadiIncome = mainViewModel.getPribadiIncome()
+                        val pribadiExpense = mainViewModel.getPribadiExpense()
+                        val usahaProfit = mainViewModel.getUsahaProfit()
+                        val usahaRevenue = mainViewModel.getUsahaRevenue()
+
                         ChatbotContainerScreen(
-                            totalBalance = totalBalance,
-                            totalUsahaProfit = mainViewModel.getTotalKeuntunganUsaha(),
-                            isCoobyPro = isCoobyPro,
-                            freeQuestionCount = freeQuestionCount,
-                            onUpdateCoobyPro = { isCoobyPro = it },
-                            onUpdateFreeCount = { freeQuestionCount = it },
+                            activeMode = activeChatMode,
+                            pribadiBalance = pribadiBalance,
+                            pribadiIncome = pribadiIncome,
+                            pribadiExpense = pribadiExpense,
+                            usahaProfit = usahaProfit,
+                            usahaRevenue = usahaRevenue,
+                            isCoobyPro = userProfile?.isPremium ?: false,
+                            freeQuestionCount = userProfile?.chatUsageCount ?: 0,
+                            onUpdateActiveMode = { mainViewModel.setActiveChatContextMode(it) },
+                            onUpdateCoobyPro = {},
+                            onUpdateFreeCount = { mainViewModel.incrementChatUsageCount() },
+                            onVerifyPayment = { uri, title, amount, ctx, success, error ->
+                                mainViewModel.verifyAndSavePaymentTransaction(uri, title, amount, ctx, success, error)
+                            },
                             onNavigateToBeranda = { currentScreen = Screen.Dashboard },
                             onNavigateToStatistik = { currentScreen = Screen.Statistik },
                             onNavigateToCatatTransaksi = { currentScreen = Screen.CatatTransaksi },
@@ -282,9 +305,13 @@ class MainActivity : ComponentActivity() {
                             nickname = nickname,
                             email = userEmail,
                             profileImageUri = profileImageUri,
+                            photoBase64 = userProfile?.photoBase64 ?: "",
                             onUpdateProfile = { name, uname, nick, mail, newUri ->
                                 profileImageUri = newUri
                                 mainViewModel.updateProfile(name, uname, nick, mail)
+                            },
+                            onUpdatePhotoBase64 = { base64 ->
+                                mainViewModel.updateProfilePhoto(base64)
                             },
                             onLogout = {
                                 mainViewModel.logout {
